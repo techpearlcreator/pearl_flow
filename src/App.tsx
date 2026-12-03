@@ -1,0 +1,804 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Check, Keyboard, Menu, Moon, PictureInPicture2, Sun } from 'lucide-react';
+import { DictateCanvas } from './components/DictateCanvas';
+import { DictionaryView } from './components/DictionaryView';
+import { FloatingCoachTip } from './components/FloatingCoachTip';
+import { FloatingDictationBar } from './components/FloatingDictationBar';
+import { FloatingSandboxView } from './components/FloatingSandboxView';
+import { HistoryView } from './components/HistoryView';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { SettingsView } from './components/SettingsView';
+import { ShortcutsGuideModal } from './components/ShortcutsGuideModal';
+import { Sidebar } from './components/Sidebar';
+import { SnippetsView } from './components/SnippetsView';
+import { useDictationEngine, DictationTriggerSource } from './hooks/useDictationEngine';
+import {
+  ActiveView,
+  DictionaryEntry,
+  HistoryEntry,
+  StudioPreferences,
+  ToneMode,
+  VoiceSnippet,
+} from './types/dictation';
+import { countWords, formatDictationText, formatLivePreview } from './utils/formatter';
+import {
+  buildBackupPayload,
+  createId,
+  DEFAULT_PREFERENCES,
+  loadDictionary,
+  loadHistory,
+  loadPreferences,
+  loadSmartCoach,
+  loadSnippets,
+  resetSmartCoach,
+  saveDictionary,
+  saveHistory,
+  savePreferences,
+  saveSmartCoach,
+  saveSnippets,
+  SmartCoachState,
+  SmartTipId,
+  STARTER_DICTIONARY,
+  STARTER_SNIPPETS,
+  StudioBackupPayload,
+} from './utils/storage';
+
+const VIEW_TITLES: Record<ActiveView, string> = {
+  dictate: 'Dictate Studio',
+  history: 'Dictation History',
+  dictionary: 'Custom Dictionary',
+  snippets: 'Voice Snippets',
+  settings: 'Settings',
+};
+
+export default function App() {
+  const [preferences, setPreferences] = useState<StudioPreferences>(loadPreferences);
+  const [history, setHistory] = useState<HistoryEntry[]>(loadHistory);
+  const [dictionary, setDictionary] = useState<DictionaryEntry[]>(loadDictionary);
+  const [snippets, setSnippets] = useState<VoiceSnippet[]>(loadSnippets);
+
+  const [activeView, setActiveView] = useState<ActiveView>('dictate');
+  const [activeTone, setActiveTone] = useState<ToneMode>(() => loadPreferences().defaultTone);
+  const [draftText, setDraftText] = useState('');
+  const [lastRawDraft, setLastRawDraft] = useState('');
+  const [copied, setCopied] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [shortcutsGuideOpen, setShortcutsGuideOpen] = useState(false);
+  const [smartCoach, setSmartCoach] = useState<SmartCoachState>(loadSmartCoach);
+  const [activeTip, setActiveTip] = useState<SmartTipId | null>(null);
+  const [isFloatingMode, setIsFloatingMode] = useState(false);
+  const [hasCustomBarPos, setHasCustomBarPos] = useState(false);
+
+  // Sync theme class and theme-color meta tag
+  useEffect(() => {
+    const isDark = preferences.theme === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', isDark ? '#09090B' : '#FAFAFA');
+    }
+  }, [preferences.theme]);
+
+  const handleDismissTip = useCallback((tipId: SmartTipId) => {
+    setActiveTip((current) => (current === tipId ? null : current));
+    setSmartCoach((prev) => {
+      if (prev.dismissedTips.includes(tipId)) return prev;
+      const next: SmartCoachState = {
+        ...prev,
+        dismissedTips: [...prev.dismissedTips, tipId],
+      };
+      saveSmartCoach(next);
+      return next;
+    });
+  }, []);
+
+  const handleCloseGuide = () => {
+    setShortcutsGuideOpen(false);
+  };
+
+  const showToast = useCallback((message: string) => {
+    setToastMessage(message);
+    window.setTimeout(() => {
+      setToastMessage((prev) => (prev === message ? null : prev));
+    }, 2200);
+  }, []);
+
+  const copyToClipboard = useCallback(
+    async (text: string, label = 'Copied to clipboard') => {
+      if (!text.trim()) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        setCopied(true);
+        showToast(label);
+        window.setTimeout(() => setCopied(false), 1600);
+      } catch {
+        showToast('Clipboard write blocked by browser');
+      }
+    },
+    [showToast]
+  );
+
+  const handleSessionComplete = useCallback(
+    (
+      rawText: string,
+      durationMs: number,
+      meta: { triggerSource: DictationTriggerSource }
+    ) => {
+      const formatted = formatDictationText(rawText, {
+        toneMode: activeTone,
+        removeFillers: preferences.removeFillers,
+        dictionary,
+        snippets,
+      });
+
+      if (!formatted) return;
+
+      setLastRawDraft((prev) => (prev ? `${prev} ${rawText}` : rawText));
+      setDraftText((prev) => {
+        if (!prev.trim()) return formatted;
+        const separator =
+          activeTone === 'email' || activeTone === 'code' || formatted.includes('\n')
+            ? '\n\n'
+            : ' ';
+        return `${prev.trimEnd()}${separator}${formatted}`;
+      });
+
+      const formattedWordCount = countWords(formatted);
+
+      if (preferences.autoSaveHistory) {
+        const entry: HistoryEntry = {
+          id: createId(),
+          rawText,
+          formattedText: formatted,
+          toneMode: activeTone,
+          createdAt: Date.now(),
+          durationMs,
+          wordCount: formattedWordCount,
+          language: preferences.language,
+          isPinned: false,
+        };
+        setHistory((prev) => {
+          const next = [entry, ...prev];
+          saveHistory(next);
+          return next;
+        });
+      }
+
+      if (preferences.autoCopyOnStop) {
+        copyToClipboard(formatted, 'Dictation copied to clipboard');
+      }
+
+      // Evaluate action-based shortcut & command suggestions
+      const usedVoiceCmd =
+        /\b(next line|move to next line|new line|new paragraph|next paragraph|comma|period|question mark|exclamation mark|bullet point)\b/i.test(
+          rawText
+        );
+      const usedScratch = /\b(scratch that|undo last)\b/i.test(rawText);
+
+      const prev = smartCoach;
+      const next: SmartCoachState = {
+        ...prev,
+        holdCount: prev.holdCount + (meta.triggerSource === 'hold' ? 1 : 0),
+        doubleTapCount: prev.doubleTapCount + (meta.triggerSource === 'double-tap' ? 1 : 0),
+        buttonClickCount: prev.buttonClickCount + (meta.triggerSource === 'button' ? 1 : 0),
+        totalSessions: prev.totalSessions + 1,
+        hasUsedVoiceCommand: prev.hasUsedVoiceCommand || usedVoiceCmd,
+        hasUsedScratchThat: prev.hasUsedScratchThat || usedScratch,
+      };
+      setSmartCoach(next);
+      saveSmartCoach(next);
+
+      setActiveTip((currentTip) => {
+        // Auto-clear an active tip once the user performs that suggested action
+        if (currentTip === 'try-hands-free' && meta.triggerSource === 'double-tap') return null;
+        if (currentTip === 'try-hotkey' && meta.triggerSource !== 'button') return null;
+        if (currentTip === 'try-voice-commands' && next.hasUsedVoiceCommand) return null;
+        if (currentTip === 'try-scratch-that' && next.hasUsedScratchThat) return null;
+        if (currentTip) return currentTip;
+
+        // Frequent Hold-to-Talk -> suggest Double-Tap Hands-Free Lock
+        if (
+          meta.triggerSource === 'hold' &&
+          preferences.captureMode === 'smart' &&
+          next.doubleTapCount === 0 &&
+          (next.holdCount >= 2 || durationMs >= 6000) &&
+          !next.dismissedTips.includes('try-hands-free')
+        ) {
+          return 'try-hands-free';
+        }
+
+        // Frequent UI button clicks -> suggest keyboard shortcut
+        if (
+          meta.triggerSource === 'button' &&
+          next.holdCount === 0 &&
+          next.doubleTapCount === 0 &&
+          next.buttonClickCount >= 2 &&
+          !next.dismissedTips.includes('try-hotkey')
+        ) {
+          return 'try-hotkey';
+        }
+
+        // Longer continuous speech without voice punctuation/breaks
+        if (
+          !next.hasUsedVoiceCommand &&
+          formattedWordCount >= 16 &&
+          !next.dismissedTips.includes('try-voice-commands')
+        ) {
+          return 'try-voice-commands';
+        }
+
+        // Several sessions without trying floating mode/drag
+        if (
+          !next.hasUsedFloatingBar &&
+          !isFloatingMode &&
+          !hasCustomBarPos &&
+          next.totalSessions >= 4 &&
+          !next.dismissedTips.includes('try-floating-bar')
+        ) {
+          return 'try-floating-bar';
+        }
+
+        return null;
+      });
+    },
+    [
+      activeTone,
+      copyToClipboard,
+      dictionary,
+      hasCustomBarPos,
+      isFloatingMode,
+      preferences.autoCopyOnStop,
+      preferences.autoSaveHistory,
+      preferences.captureMode,
+      preferences.language,
+      preferences.removeFillers,
+      smartCoach,
+      snippets,
+    ]
+  );
+
+  const engine = useDictationEngine({
+    language: preferences.language,
+    selectedDeviceId: preferences.selectedDeviceId,
+    hotkeyMode: preferences.hotkeyMode,
+    customHotkey: preferences.customHotkey,
+    captureMode: preferences.captureMode,
+    onSessionComplete: handleSessionComplete,
+  });
+
+  useEffect(() => {
+    if (engine.isHandsFreeLocked) {
+      setActiveTip((current) => (current === 'try-hands-free' ? null : current));
+      setSmartCoach((prev) => {
+        if (prev.doubleTapCount > 0) return prev;
+        const next: SmartCoachState = { ...prev, doubleTapCount: 1 };
+        saveSmartCoach(next);
+        return next;
+      });
+    }
+  }, [engine.isHandsFreeLocked]);
+
+  useEffect(() => {
+    if (isFloatingMode || hasCustomBarPos) {
+      setActiveTip((current) => (current === 'try-floating-bar' ? null : current));
+      setSmartCoach((prev) => {
+        if (prev.hasUsedFloatingBar) return prev;
+        const next: SmartCoachState = { ...prev, hasUsedFloatingBar: true };
+        saveSmartCoach(next);
+        return next;
+      });
+    }
+  }, [hasCustomBarPos, isFloatingMode]);
+
+  const livePreviewText = useMemo(() => {
+    const combinedRaw = [engine.sessionRawText.trim(), engine.interimText.trim()]
+      .filter(Boolean)
+      .join(' ');
+    if (!combinedRaw) return '';
+    return formatLivePreview(combinedRaw, {
+      toneMode: activeTone,
+      removeFillers: preferences.removeFillers,
+      dictionary,
+      snippets,
+    });
+  }, [
+    activeTone,
+    dictionary,
+    engine.interimText,
+    engine.sessionRawText,
+    preferences.removeFillers,
+    snippets,
+  ]);
+
+  const handleToggleFloatingMode = useCallback(() => {
+    setIsFloatingMode((prev) => {
+      const next = !prev;
+      if (next) {
+        setMobileMenuOpen(false);
+      }
+      return next;
+    });
+  }, []);
+
+  const handlePiPBlocked = useCallback(() => {
+    setIsFloatingMode(true);
+    setMobileMenuOpen(false);
+    showToast('Floating Bar active — open in a new tab or install app to pop out over windows');
+  }, [showToast]);
+
+  const handleUpdatePreferences = (patch: Partial<StudioPreferences>) => {
+    setPreferences((prev) => {
+      const next = { ...prev, ...patch };
+      savePreferences(next);
+      return next;
+    });
+  };
+
+  const handleToggleTheme = () => {
+    handleUpdatePreferences({
+      theme: preferences.theme === 'dark' ? 'light' : 'dark',
+    });
+  };
+
+  const handleToneChange = (tone: ToneMode) => {
+    setActiveTone(tone);
+    handleUpdatePreferences({ defaultTone: tone });
+    if (lastRawDraft.trim()) {
+      const reformatted = formatDictationText(lastRawDraft, {
+        toneMode: tone,
+        removeFillers: preferences.removeFillers,
+        dictionary,
+        snippets,
+      });
+      setDraftText(reformatted);
+    }
+  };
+
+  const handleReformatDraft = () => {
+    const source = lastRawDraft.trim() || draftText.trim();
+    if (!source) return;
+    const reformatted = formatDictationText(source, {
+      toneMode: activeTone,
+      removeFillers: preferences.removeFillers,
+      dictionary,
+      snippets,
+    });
+    setDraftText(reformatted);
+    showToast(`Reformatted as ${activeTone}`);
+  };
+
+  const handleSaveManualToHistory = () => {
+    const trimmed = draftText.trim();
+    if (!trimmed) return;
+    const entry: HistoryEntry = {
+      id: createId(),
+      rawText: lastRawDraft || trimmed,
+      formattedText: trimmed,
+      toneMode: activeTone,
+      createdAt: Date.now(),
+      durationMs: 1000,
+      wordCount: countWords(trimmed),
+      language: preferences.language,
+      isPinned: false,
+    };
+    const next = [entry, ...history];
+    setHistory(next);
+    saveHistory(next);
+    showToast('Saved to history');
+  };
+
+  const handleClearDraft = () => {
+    const hadDictatedText = Boolean(draftText.trim() && lastRawDraft.trim());
+    setDraftText('');
+    setLastRawDraft('');
+    if (
+      hadDictatedText &&
+      !smartCoach.hasUsedScratchThat &&
+      !smartCoach.dismissedTips.includes('try-scratch-that')
+    ) {
+      setActiveTip((current) => current ?? 'try-scratch-that');
+    }
+  };
+
+  // History actions
+  const handleTogglePin = (id: string) => {
+    const next = history.map((item) =>
+      item.id === id ? { ...item, isPinned: !item.isPinned } : item
+    );
+    setHistory(next);
+    saveHistory(next);
+  };
+
+  const handleDeleteHistory = (id: string) => {
+    const next = history.filter((item) => item.id !== id);
+    setHistory(next);
+    saveHistory(next);
+  };
+
+  const handleClearHistory = () => {
+    setHistory([]);
+    saveHistory([]);
+    showToast('History cleared');
+  };
+
+  // Dictionary actions
+  const handleAddDictionary = (spokenTerm: string, replacement: string) => {
+    const next: DictionaryEntry[] = [
+      { id: createId(), spokenTerm, replacement, isEnabled: true },
+      ...dictionary,
+    ];
+    setDictionary(next);
+    saveDictionary(next);
+  };
+
+  const handleToggleDictionary = (id: string) => {
+    const next = dictionary.map((item) =>
+      item.id === id ? { ...item, isEnabled: !item.isEnabled } : item
+    );
+    setDictionary(next);
+    saveDictionary(next);
+  };
+
+  const handleDeleteDictionary = (id: string) => {
+    const next = dictionary.filter((item) => item.id !== id);
+    setDictionary(next);
+    saveDictionary(next);
+  };
+
+  const handleLoadStarterDictionary = () => {
+    const next: DictionaryEntry[] = STARTER_DICTIONARY.map((item) => ({
+      ...item,
+      id: createId(),
+    }));
+    setDictionary(next);
+    saveDictionary(next);
+  };
+
+  // Snippets actions
+  const handleAddSnippet = (triggerPhrase: string, expansionText: string) => {
+    const next: VoiceSnippet[] = [
+      { id: createId(), triggerPhrase, expansionText, isEnabled: true },
+      ...snippets,
+    ];
+    setSnippets(next);
+    saveSnippets(next);
+  };
+
+  const handleToggleSnippet = (id: string) => {
+    const next = snippets.map((item) =>
+      item.id === id ? { ...item, isEnabled: !item.isEnabled } : item
+    );
+    setSnippets(next);
+    saveSnippets(next);
+  };
+
+  const handleDeleteSnippet = (id: string) => {
+    const next = snippets.filter((item) => item.id !== id);
+    setSnippets(next);
+    saveSnippets(next);
+  };
+
+  const handleLoadStarterSnippets = () => {
+    const next: VoiceSnippet[] = STARTER_SNIPPETS.map((item) => ({
+      ...item,
+      id: createId(),
+    }));
+    setSnippets(next);
+    saveSnippets(next);
+  };
+
+  // Backup actions
+  const handleExportBackup = () => {
+    const payload = buildBackupPayload(preferences, dictionary, snippets, history);
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `pearlflow-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Backup exported');
+  };
+
+  const handleImportBackup = (jsonText: string): boolean => {
+    try {
+      const parsed = JSON.parse(jsonText) as Partial<StudioBackupPayload>;
+      if (parsed.version !== 1) return false;
+      if (parsed.preferences) {
+        const merged = {
+          ...DEFAULT_PREFERENCES,
+          ...parsed.preferences,
+          customHotkey: {
+            ...DEFAULT_PREFERENCES.customHotkey,
+            ...(parsed.preferences.customHotkey ?? {}),
+          },
+        };
+        setPreferences(merged);
+        savePreferences(merged);
+      }
+      if (Array.isArray(parsed.dictionary)) {
+        setDictionary(parsed.dictionary);
+        saveDictionary(parsed.dictionary);
+      }
+      if (Array.isArray(parsed.snippets)) {
+        setSnippets(parsed.snippets);
+        saveSnippets(parsed.snippets);
+      }
+      if (Array.isArray(parsed.history)) {
+        setHistory(parsed.history);
+        saveHistory(parsed.history);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-[#FAFAFA] text-zinc-900 dark:bg-[#09090B] dark:text-zinc-100 flex transition-colors duration-150">
+      {!isFloatingMode && (
+        <Sidebar
+          activeView={activeView}
+          onSelectView={setActiveView}
+          historyCount={history.length}
+          dictionaryCount={dictionary.length}
+          snippetsCount={snippets.length}
+          hotkeyMode={preferences.hotkeyMode}
+          customHotkey={preferences.customHotkey}
+          captureMode={preferences.captureMode}
+          activeTone={activeTone}
+          mobileOpen={mobileMenuOpen}
+          onCloseMobile={() => setMobileMenuOpen(false)}
+          onOpenShortcuts={() => setShortcutsGuideOpen(true)}
+        />
+      )}
+
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Top Studio Bar */}
+        <header className="sticky top-0 z-20 flex items-center justify-between gap-8 border-b border-zinc-200 dark:border-white/10 bg-[#FAFAFA]/90 dark:bg-[#09090B]/90 px-6 py-3.5 backdrop-blur-md">
+          <div className="flex items-center gap-3 min-w-0">
+            {!isFloatingMode && (
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label="Open navigation"
+                className="lg:hidden rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#111113] p-2 text-zinc-700 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white"
+              >
+                <Menu className="h-4 w-4" />
+              </button>
+            )}
+            <div className="flex items-center gap-2 text-sm whitespace-nowrap shrink-0">
+              <span className="text-zinc-500 hidden sm:inline">Pearlflow</span>
+              <span className="text-zinc-400 dark:text-zinc-600 hidden sm:inline" aria-hidden="true">
+                /
+              </span>
+              <h1 className="font-display text-sm font-semibold text-zinc-900 dark:text-white">
+                {isFloatingMode ? 'Floating Bar' : VIEW_TITLES[activeView]}
+              </h1>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleToggleFloatingMode}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                isFloatingMode
+                  ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-950'
+                  : 'border-zinc-200 dark:border-white/12 bg-white dark:bg-[#18181B] text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-[#222226]'
+              }`}
+            >
+              <PictureInPicture2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{isFloatingMode ? 'Exit Float' : 'Float Bar'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShortcutsGuideOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-white/12 bg-white dark:bg-[#18181B] px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 transition-colors hover:bg-zinc-50 dark:hover:bg-[#222226] whitespace-nowrap shrink-0"
+            >
+              <Keyboard className="h-3.5 w-3.5 text-zinc-700 dark:text-zinc-300" aria-hidden="true" />
+              <span>Guide</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleTheme}
+              aria-label={`Switch to ${preferences.theme === 'dark' ? 'light' : 'dark'} theme`}
+              title={`Switch to ${preferences.theme === 'dark' ? 'Light' : 'Dark'} theme`}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-white/12 bg-white dark:bg-[#18181B] px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 transition-colors hover:bg-zinc-50 dark:hover:bg-[#222226] whitespace-nowrap shrink-0"
+            >
+              {preferences.theme === 'dark' ? (
+                <>
+                  <Sun className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                  <span className="hidden md:inline">Light</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="h-3.5 w-3.5 text-zinc-700" aria-hidden="true" />
+                  <span className="hidden md:inline">Dark</span>
+                </>
+              )}
+            </button>
+
+            <PWAInstallButton />
+          </div>
+        </header>
+
+        {/* Main Content Viewport */}
+        <main className="flex-1 px-6 py-6 sm:px-8 sm:py-8">
+          {isFloatingMode ? (
+            <FloatingSandboxView
+              draftText={draftText}
+              onDraftChange={(val) => {
+                setDraftText(val);
+                setLastRawDraft(val);
+              }}
+              activeTone={activeTone}
+              onToneChange={handleToneChange}
+              hotkeyMode={preferences.hotkeyMode}
+              customHotkey={preferences.customHotkey}
+              captureMode={preferences.captureMode}
+              isRecording={engine.isRecording}
+              isHandsFreeLocked={engine.isHandsFreeLocked}
+              livePreviewText={livePreviewText}
+              copied={copied}
+              onCopy={() => copyToClipboard(draftText)}
+              onClear={handleClearDraft}
+              onExitFloatingMode={() => setIsFloatingMode(false)}
+            />
+          ) : (
+            <>
+              {activeView === 'dictate' && (
+                <DictateCanvas
+                  draftText={draftText}
+                  onDraftChange={(val) => {
+                    setDraftText(val);
+                    setLastRawDraft(val);
+                  }}
+                  toneMode={activeTone}
+                  onToneChange={handleToneChange}
+                  removeFillers={preferences.removeFillers}
+                  onToggleFillers={() =>
+                    handleUpdatePreferences({ removeFillers: !preferences.removeFillers })
+                  }
+                  dictionary={dictionary}
+                  snippets={snippets}
+                  isRecording={engine.isRecording}
+                  isHandsFreeLocked={engine.isHandsFreeLocked}
+                  isSupported={engine.isSupported}
+                  sessionRawText={engine.sessionRawText}
+                  interimText={engine.interimText}
+                  error={engine.error}
+                  onClearError={engine.clearError}
+                  copied={copied}
+                  onCopy={() => copyToClipboard(draftText)}
+                  onSaveToHistory={handleSaveManualToHistory}
+                  onClearDraft={handleClearDraft}
+                  onReformatDraft={handleReformatDraft}
+                />
+              )}
+
+              {activeView === 'history' && (
+                <HistoryView
+                  entries={history}
+                  onCopyEntry={(entry) => copyToClipboard(entry.formattedText)}
+                  onLoadEntry={(entry) => {
+                    setDraftText(entry.formattedText);
+                    setLastRawDraft(entry.rawText);
+                    setActiveTone(entry.toneMode);
+                    setActiveView('dictate');
+                  }}
+                  onTogglePin={handleTogglePin}
+                  onDeleteEntry={handleDeleteHistory}
+                  onClearAll={handleClearHistory}
+                  onStartDictating={() => setActiveView('dictate')}
+                />
+              )}
+
+              {activeView === 'dictionary' && (
+                <DictionaryView
+                  entries={dictionary}
+                  onAddEntry={handleAddDictionary}
+                  onToggleEntry={handleToggleDictionary}
+                  onDeleteEntry={handleDeleteDictionary}
+                  onLoadStarters={handleLoadStarterDictionary}
+                />
+              )}
+
+              {activeView === 'snippets' && (
+                <SnippetsView
+                  snippets={snippets}
+                  onAddSnippet={handleAddSnippet}
+                  onToggleSnippet={handleToggleSnippet}
+                  onDeleteSnippet={handleDeleteSnippet}
+                  onLoadStarters={handleLoadStarterSnippets}
+                />
+              )}
+
+              {activeView === 'settings' && (
+                <SettingsView
+                  preferences={preferences}
+                  onUpdatePreferences={handleUpdatePreferences}
+                  audioDevices={engine.audioDevices}
+                  onRefreshDevices={engine.refreshDevices}
+                  onExportBackup={handleExportBackup}
+                  onImportBackup={handleImportBackup}
+                />
+              )}
+            </>
+          )}
+        </main>
+      </div>
+
+      {/* Action-Based Wispr-Style Just-in-Time Tip */}
+      {!isFloatingMode && !hasCustomBarPos && (activeView === 'dictate' || engine.isRecording) && (
+        <FloatingCoachTip
+          activeTip={activeTip}
+          isRecording={engine.isRecording}
+          isHandsFreeLocked={engine.isHandsFreeLocked}
+          hotkeyMode={preferences.hotkeyMode}
+          customHotkey={preferences.customHotkey}
+          captureMode={preferences.captureMode}
+          onDismissTip={handleDismissTip}
+          onTryFloatingBar={() => setIsFloatingMode(true)}
+        />
+      )}
+
+      {/* Draggable Floating Dictation Bar */}
+      <FloatingDictationBar
+        isRecording={engine.isRecording}
+        isHandsFreeLocked={engine.isHandsFreeLocked}
+        elapsedMs={engine.elapsedMs}
+        waveformBars={engine.waveformBars}
+        hotkeyMode={preferences.hotkeyMode}
+        customHotkey={preferences.customHotkey}
+        captureMode={preferences.captureMode}
+        activeTone={activeTone}
+        theme={preferences.theme}
+        livePreviewText={livePreviewText}
+        draftText={draftText}
+        copied={copied}
+        isFloatingMode={isFloatingMode}
+        onToggleRecording={engine.toggleRecording}
+        onCancelRecording={engine.cancelRecording}
+        onToneChange={handleToneChange}
+        onCopyDraft={() => copyToClipboard(draftText)}
+        onToggleFloatingMode={handleToggleFloatingMode}
+        onPiPBlocked={handlePiPBlocked}
+        onCustomPositionChange={setHasCustomBarPos}
+      />
+
+      <ShortcutsGuideModal
+        open={shortcutsGuideOpen}
+        onClose={handleCloseGuide}
+        hotkeyMode={preferences.hotkeyMode}
+        customHotkey={preferences.customHotkey}
+        captureMode={preferences.captureMode}
+        onOpenSettings={() => setActiveView('settings')}
+        onReplayTips={() => {
+          setSmartCoach(resetSmartCoach());
+          setActiveTip(null);
+          showToast('Smart action tips reset');
+        }}
+      />
+
+      <OfflineIndicator />
+
+      {toastMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-16 right-6 z-40 flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-white dark:bg-[#111113] px-3.5 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300 shadow-xl"
+        >
+          <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
+    </div>
+  );
+}

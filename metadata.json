@@ -1,0 +1,6 @@
+{
+  "name": "VoxFlow",
+  "description": "Free offline voice-to-text dictation studio with a floating bar, hold-to-talk hotkeys, tone presets, custom dictionary, and voice snippets.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
