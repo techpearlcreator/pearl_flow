@@ -6,7 +6,7 @@ export const PWAInstallButton: React.FC = () => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuideModal, setShowGuideModal] = useState(false);
 
-  if (isInstalled) {
+  if (isInstalled || window.pearlflowDesktop?.isDesktop) {
     return null;
   }
 

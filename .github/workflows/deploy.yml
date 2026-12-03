@@ -45,6 +45,8 @@ jobs:
             export VITE_BASE_PATH="/${REPO_NAME}/"
           fi
           npm run build
+          cp dist/index.html dist/studio.html
+          cp dist/showcase.html dist/index.html
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

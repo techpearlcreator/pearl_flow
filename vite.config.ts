@@ -5,8 +5,9 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
-  const rawBase = process.env.VITE_BASE_PATH || '/';
+export default defineConfig(({ mode }) => {
+  const isElectron = mode === 'electron';
+  const rawBase = process.env.VITE_BASE_PATH || (isElectron ? './' : '/');
   const basePath = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
 
   return {
@@ -14,7 +15,9 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
-      VitePWA({
+      ...(!isElectron
+        ? [
+            VitePWA({
         registerType: 'autoUpdate',
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
@@ -86,6 +89,8 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
+          ]
+        : []),
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
@@ -104,7 +109,39 @@ export default defineConfig(() => {
           }
         },
       },
+      {
+        name: 'serve-local-desktop-downloads',
+        configureServer(server) {
+          server.middlewares.use('/downloads', (req, res, next) => {
+            const reqName = decodeURIComponent((req.url || '/').replace(/^\/+/, '').split('?')[0]);
+            const candidates = [
+              path.resolve(__dirname, 'release', reqName),
+              path.resolve(__dirname, 'release', reqName.replace(/-/g, ' ')),
+            ];
+            const match = candidates.find((p) => fs.existsSync(p) && fs.statSync(p).isFile());
+            if (!match) {
+              next();
+              return;
+            }
+            const stat = fs.statSync(match);
+            res.setHeader('Content-Type', 'application/octet-stream');
+            res.setHeader('Content-Length', stat.size);
+            res.setHeader('Content-Disposition', `attachment; filename="${path.basename(match)}"`);
+            fs.createReadStream(match).pipe(res);
+          });
+        },
+      },
     ],
+    build: {
+      rollupOptions: {
+        input: isElectron
+          ? path.resolve(__dirname, 'index.html')
+          : {
+              main: path.resolve(__dirname, 'index.html'),
+              showcase: path.resolve(__dirname, 'showcase.html'),
+            },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

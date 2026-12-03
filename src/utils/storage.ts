@@ -50,11 +50,18 @@ export const DEFAULT_PREFERENCES: StudioPreferences = {
   autoCopyOnStop: true,
   autoSaveHistory: true,
   defaultTone: 'clean',
+  autoPasteExternal: true,
+  autoToneByApp: true,
+  showOverlayAlways: true,
+  whisperModel: 'onnx-community/whisper-base.en',
+  warmMicEnabled: true,
+  soundCuesEnabled: true,
+  noiseSuppressionMode: false,
 };
 
 export const STARTER_DICTIONARY: Omit<DictionaryEntry, 'id'>[] = [
   { spokenTerm: 'pearl flow', replacement: 'Pearlflow', isEnabled: true },
-  { spokenTerm: 'whisper flow', replacement: 'Wispr Flow', isEnabled: true },
+  { spokenTerm: 'tailwind css', replacement: 'Tailwind CSS', isEnabled: true },
   { spokenTerm: 'postgress', replacement: 'PostgreSQL', isEnabled: true },
   { spokenTerm: 'next js', replacement: 'Next.js', isEnabled: true },
   { spokenTerm: 'type script', replacement: 'TypeScript', isEnabled: true },

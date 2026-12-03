@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Download, Keyboard, Moon, RefreshCw, Sun, Upload } from 'lucide-react';
+import { CheckCircle2, Cpu, Download, Keyboard, Loader2, Moon, RefreshCw, Sun, Upload } from 'lucide-react';
+import type { WhisperModelId, WhisperStatus } from '../types/desktop';
 import {
   AudioDeviceOption,
   CaptureMode,
@@ -16,7 +17,43 @@ interface SettingsViewProps {
   onRefreshDevices: () => void;
   onExportBackup: () => void;
   onImportBackup: (jsonText: string) => boolean;
+  isDesktop: boolean;
+  whisperStatus: WhisperStatus;
+  onInitWhisper: (modelId?: WhisperModelId) => void;
 }
+
+const WHISPER_MODELS: Array<{ id: WhisperModelId; label: string; note: string }> = [
+  {
+    id: 'onnx-community/whisper-base.en',
+    label: 'Whisper Base (English, ~75 MB) — Recommended',
+    note: 'Best balance of speed and accuracy for English dictation.',
+  },
+  {
+    id: 'onnx-community/whisper-small.en',
+    label: 'Whisper Small (English, ~245 MB) — Best Accuracy',
+    note: 'Significantly higher accuracy for accents, fast speech, and technical terms.',
+  },
+  {
+    id: 'onnx-community/whisper-tiny.en',
+    label: 'Whisper Tiny (English, ~40 MB) — Fastest',
+    note: 'Ultra-lightweight model for older CPUs.',
+  },
+  {
+    id: 'onnx-community/whisper-base',
+    label: 'Whisper Base (Multilingual, ~78 MB)',
+    note: 'Balanced offline multilingual model (90+ languages).',
+  },
+  {
+    id: 'onnx-community/whisper-small',
+    label: 'Whisper Small (Multilingual, ~250 MB)',
+    note: 'High-accuracy offline multilingual model.',
+  },
+  {
+    id: 'onnx-community/whisper-tiny',
+    label: 'Whisper Tiny (Multilingual, ~42 MB)',
+    note: 'Fastest offline multilingual model.',
+  },
+];
 
 const LANGUAGES = [
   { code: 'en-US', label: 'English (United States)' },
@@ -81,6 +118,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onRefreshDevices,
   onExportBackup,
   onImportBackup,
+  isDesktop,
+  whisperStatus,
+  onInitWhisper,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [importStatus, setImportStatus] = useState<string | null>(null);
@@ -245,7 +285,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <option value="ctrl-space">Ctrl + Space (Recommended)</option>
               <option value="right-alt">Right Alt (Single thumb key)</option>
               <option value="ctrl-shift-space">Ctrl / Cmd + Shift + Space</option>
-              <option value="space">Spacebar (outside text fields)</option>
+              <option value="space">
+                {isDesktop ? 'Spacebar (Pearlflow Studio only)' : 'Spacebar (outside text fields)'}
+              </option>
               <option value="alt-space">Alt + Space</option>
               <option value="custom">
                 Custom ({preferences.customHotkey.label})
@@ -352,6 +394,174 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           />
         </label>
       </section>
+
+      {/* Desktop Mode & Offline Whisper */}
+      {isDesktop && (
+        <section className="rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#111113] divide-y divide-zinc-200 dark:divide-white/10">
+          <div className="p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-zinc-900 dark:text-white flex items-center gap-2">
+                  <Cpu className="h-4 w-4 text-zinc-500" aria-hidden="true" />
+                  Offline Whisper Engine (100% Free & Local)
+                </h3>
+                <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
+                  Runs locally on your CPU via ONNX — no paid API keys or cloud plan needed.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {whisperStatus.state === 'ready' ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Model Ready
+                  </span>
+                ) : whisperStatus.state === 'downloading' || whisperStatus.state === 'loading' ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 dark:bg-white/10 px-2.5 py-1 text-xs font-medium text-zinc-700 dark:text-zinc-200">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    {whisperStatus.progress}%
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onInitWhisper(preferences.whisperModel)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 dark:bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-white dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-white"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    {whisperStatus.isCached ? 'Load Model' : 'Download Model'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="whisper-model-select" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
+                Offline ONNX CPU Model
+              </label>
+              <select
+                id="whisper-model-select"
+                value={preferences.whisperModel}
+                onChange={(e) => {
+                  const modelId = e.target.value as WhisperModelId;
+                  onUpdatePreferences({ whisperModel: modelId });
+                  onInitWhisper(modelId);
+                }}
+                className="w-full rounded-lg border border-zinc-200 dark:border-white/10 bg-[#FAFAFA] dark:bg-[#09090B] px-3 py-2 text-sm text-zinc-900 dark:text-white focus:border-zinc-400 dark:focus:border-white/30 focus:outline-none"
+              >
+                {WHISPER_MODELS.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1.5">
+                {WHISPER_MODELS.find((m) => m.id === preferences.whisperModel)?.note}
+              </p>
+            </div>
+          </div>
+
+          <label className="flex items-center justify-between gap-4 p-5 cursor-pointer">
+            <div>
+              <p className="text-sm font-medium text-zinc-900 dark:text-white">
+                Auto-paste into focused external app (Ctrl+V / Cmd+V)
+              </p>
+              <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
+                Saves your previous clipboard, injects dictated text directly into Antigravity, Slack, Gmail, or any app, then restores your old clipboard.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              checked={preferences.autoPasteExternal}
+              onChange={(e) => onUpdatePreferences({ autoPasteExternal: e.target.checked })}
+              className="h-4 w-4 accent-zinc-900 dark:accent-zinc-100 rounded"
+            />
+          </label>
+
+          <label className="flex items-center justify-between gap-4 p-5 cursor-pointer">
+            <div>
+              <p className="text-sm font-medium text-zinc-900 dark:text-white">
+                Auto-detect active app & smart tone
+              </p>
+              <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
+                Automatically selects Email tone in Gmail/Outlook, Chat tone in Slack/Discord/WhatsApp, Code in Terminals, and Clean in Antigravity/Docs.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              checked={preferences.autoToneByApp}
+              onChange={(e) => onUpdatePreferences({ autoToneByApp: e.target.checked })}
+              className="h-4 w-4 accent-zinc-900 dark:accent-zinc-100 rounded"
+            />
+          </label>
+
+          <label className="flex items-center justify-between gap-4 p-5 cursor-pointer">
+            <div>
+              <p className="text-sm font-medium text-zinc-900 dark:text-white">
+                Keep floating pill always on top
+              </p>
+              <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
+                Non-focusable overlay stays visible above all apps without stealing your cursor. Turn off to show it only while dictating.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              checked={preferences.showOverlayAlways}
+              onChange={(e) => onUpdatePreferences({ showOverlayAlways: e.target.checked })}
+              className="h-4 w-4 accent-zinc-900 dark:accent-zinc-100 rounded"
+            />
+          </label>
+
+          <label className="flex items-center justify-between gap-4 p-5 cursor-pointer">
+            <div>
+              <p className="text-sm font-medium text-zinc-900 dark:text-white">
+                Warm mic pre-roll buffer (Instant voice capture)
+              </p>
+              <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
+                Keeps a 450 ms AudioWorklet pre-buffer ready in memory so pressing Ctrl+Space starts recording immediately without clipping the start of your speech.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              checked={preferences.warmMicEnabled}
+              onChange={(e) => onUpdatePreferences({ warmMicEnabled: e.target.checked })}
+              className="h-4 w-4 accent-zinc-900 dark:accent-zinc-100 rounded"
+            />
+          </label>
+
+          <label className="flex items-center justify-between gap-4 p-5 cursor-pointer">
+            <div>
+              <p className="text-sm font-medium text-zinc-900 dark:text-white">
+                Audio start &amp; stop chimes
+              </p>
+              <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
+                Plays a subtle crisp chime when recording starts and stops so you know immediately when to speak.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              checked={preferences.soundCuesEnabled}
+              onChange={(e) => onUpdatePreferences({ soundCuesEnabled: e.target.checked })}
+              className="h-4 w-4 accent-zinc-900 dark:accent-zinc-100 rounded"
+            />
+          </label>
+
+          <label className="flex items-center justify-between gap-4 p-5 cursor-pointer">
+            <div>
+              <p className="text-sm font-medium text-zinc-900 dark:text-white">
+                Aggressive noise suppression (Noisy rooms only)
+              </p>
+              <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
+                Leave OFF in quiet rooms for clearest close-range dictation; turn ON if you have loud background fans or street noise.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              checked={preferences.noiseSuppressionMode}
+              onChange={(e) => onUpdatePreferences({ noiseSuppressionMode: e.target.checked })}
+              className="h-4 w-4 accent-zinc-900 dark:accent-zinc-100 rounded"
+            />
+          </label>
+        </section>
+      )}
 
       {/* Local Data Backup */}
       <section className="rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#111113] p-5 space-y-4">

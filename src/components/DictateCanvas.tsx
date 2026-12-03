@@ -5,11 +5,14 @@ import {
   Check,
   Code2,
   Copy,
+  Download,
   Eraser,
+  Loader2,
   Mail,
   MessageSquare,
   Sparkles,
 } from 'lucide-react';
+import type { ActiveAppContext, WhisperStatus } from '../types/desktop';
 import { DictionaryEntry, ToneMode, VoiceSnippet } from '../types/dictation';
 import { countWords, formatLivePreview } from '../utils/formatter';
 
@@ -22,11 +25,16 @@ interface DictateCanvasProps {
   onToggleFillers: () => void;
   dictionary: DictionaryEntry[];
   snippets: VoiceSnippet[];
+  isDesktop: boolean;
   isRecording: boolean;
+  isProcessing: boolean;
   isHandsFreeLocked: boolean;
   isSupported: boolean;
   sessionRawText: string;
   interimText: string;
+  activeApp: ActiveAppContext | null;
+  whisperStatus: WhisperStatus;
+  onInitWhisper: () => void;
   error: string | null;
   onClearError: () => void;
   copied: boolean;
@@ -77,11 +85,16 @@ export const DictateCanvas: React.FC<DictateCanvasProps> = ({
   onToggleFillers,
   dictionary,
   snippets,
+  isDesktop,
   isRecording,
+  isProcessing,
   isHandsFreeLocked,
   isSupported,
   sessionRawText,
   interimText,
+  activeApp,
+  whisperStatus,
+  onInitWhisper,
   error,
   onClearError,
   copied,
@@ -116,6 +129,45 @@ export const DictateCanvas: React.FC<DictateCanvasProps> = ({
 
   return (
     <div className="mx-auto max-w-4xl space-y-5 pb-36">
+      {isDesktop && whisperStatus.state !== 'ready' && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-zinc-200 dark:border-white/12 bg-white dark:bg-[#111113] p-4 text-sm"
+        >
+          <div className="space-y-1 min-w-0 flex-1">
+            <p className="font-medium text-zinc-900 dark:text-white flex items-center gap-2">
+              {whisperStatus.state === 'downloading' || whisperStatus.state === 'loading' ? (
+                <Loader2 className="h-4 w-4 animate-spin text-emerald-500 shrink-0" />
+              ) : (
+                <Download className="h-4 w-4 text-zinc-500 shrink-0" />
+              )}
+              <span>
+                {whisperStatus.state === 'downloading' || whisperStatus.state === 'loading'
+                  ? whisperStatus.message
+                  : 'Offline Whisper Speech Engine (100% Free, Local)'}
+              </span>
+            </p>
+            <p className="text-xs text-zinc-600 dark:text-zinc-400">
+              {whisperStatus.state === 'downloading'
+                ? `Downloading local model once (${whisperStatus.progress}%) — works 100% offline afterwards.`
+                : whisperStatus.state === 'error'
+                ? whisperStatus.message
+                : 'Download the local Whisper model once (~75 MB) to dictate offline into any desktop app with zero API cost.'}
+            </p>
+          </div>
+          {whisperStatus.state !== 'downloading' && whisperStatus.state !== 'loading' && (
+            <button
+              type="button"
+              onClick={onInitWhisper}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 dark:bg-zinc-100 px-3.5 py-2 text-xs font-semibold text-white dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-white whitespace-nowrap shrink-0"
+            >
+              <Download className="h-3.5 w-3.5" />
+              {whisperStatus.isCached ? 'Load Offline Model' : 'Download Offline Model'}
+            </button>
+          )}
+        </div>
+      )}
+
       {!isSupported && (
         <div
           role="alert"
@@ -250,15 +302,26 @@ export const DictateCanvas: React.FC<DictateCanvasProps> = ({
       </div>
 
       {/* Live Formatted Streaming Capture Strip */}
-      {isRecording && (
+      {(isRecording || isProcessing) && (
         <div
           aria-live="polite"
           className="rounded-xl border border-zinc-400 dark:border-white/25 bg-white dark:bg-[#111113] p-4 space-y-2 shadow-sm"
         >
           <div className="flex items-center justify-between text-xs text-zinc-900 dark:text-zinc-100 font-medium">
-            <span>Live Formatted Stream</span>
+            <span className="flex items-center gap-2">
+              {isProcessing ? 'Transcribing offline...' : 'Live Formatted Stream'}
+              {activeApp && !activeApp.isPearlflow && (
+                <span className="rounded bg-zinc-100 dark:bg-white/10 px-2 py-0.5 text-[11px] font-mono text-zinc-700 dark:text-zinc-200">
+                  Target: {activeApp.appName}
+                </span>
+              )}
+            </span>
             <span className="font-mono text-zinc-500 dark:text-zinc-400">
-              {isHandsFreeLocked ? 'Hands-Free Locked · Esc to cancel' : 'Listening · Release to finish'}
+              {isProcessing
+                ? 'Running local Whisper...'
+                : isHandsFreeLocked
+                ? 'Hands-Free Locked · Esc to cancel'
+                : 'Listening · Release to finish'}
             </span>
           </div>
           <p className="text-sm leading-relaxed text-zinc-900 dark:text-zinc-100 whitespace-pre-wrap min-h-[1.5rem]">

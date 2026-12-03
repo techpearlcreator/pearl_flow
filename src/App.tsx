@@ -13,6 +13,7 @@ import { ShortcutsGuideModal } from './components/ShortcutsGuideModal';
 import { Sidebar } from './components/Sidebar';
 import { SnippetsView } from './components/SnippetsView';
 import { useDictationEngine, DictationTriggerSource } from './hooks/useDictationEngine';
+import type { ActiveAppContext } from './types/desktop';
 import {
   ActiveView,
   DictionaryEntry,
@@ -124,10 +125,15 @@ export default function App() {
     (
       rawText: string,
       durationMs: number,
-      meta: { triggerSource: DictationTriggerSource }
+      meta: { triggerSource: DictationTriggerSource; activeApp: ActiveAppContext | null }
     ) => {
+      const effectiveTone: ToneMode =
+        preferences.autoToneByApp && meta.activeApp && !meta.activeApp.isPearlflow
+          ? meta.activeApp.suggestedTone
+          : activeTone;
+
       const formatted = formatDictationText(rawText, {
-        toneMode: activeTone,
+        toneMode: effectiveTone,
         removeFillers: preferences.removeFillers,
         dictionary,
         snippets,
@@ -139,25 +145,34 @@ export default function App() {
       setDraftText((prev) => {
         if (!prev.trim()) return formatted;
         const separator =
-          activeTone === 'email' || activeTone === 'code' || formatted.includes('\n')
+          effectiveTone === 'email' || effectiveTone === 'code' || formatted.includes('\n')
             ? '\n\n'
             : ' ';
         return `${prev.trimEnd()}${separator}${formatted}`;
       });
 
       const formattedWordCount = countWords(formatted);
+      const isExternalDesktopTarget = Boolean(
+        window.pearlflowDesktop?.isDesktop &&
+          meta.activeApp &&
+          !meta.activeApp.isPearlflow
+      );
 
       if (preferences.autoSaveHistory) {
         const entry: HistoryEntry = {
           id: createId(),
           rawText,
           formattedText: formatted,
-          toneMode: activeTone,
+          toneMode: effectiveTone,
           createdAt: Date.now(),
           durationMs,
           wordCount: formattedWordCount,
           language: preferences.language,
           isPinned: false,
+          targetApp:
+            meta.activeApp && !meta.activeApp.isPearlflow
+              ? meta.activeApp.appName
+              : undefined,
         };
         setHistory((prev) => {
           const next = [entry, ...prev];
@@ -166,7 +181,22 @@ export default function App() {
         });
       }
 
-      if (preferences.autoCopyOnStop) {
+      if (isExternalDesktopTarget && window.pearlflowDesktop) {
+        window.pearlflowDesktop
+          .injectDictatedText(formatted, preferences.autoPasteExternal)
+          .then((result) => {
+            if (result.success) {
+              showToast(`Inserted into ${result.targetApp}`);
+            } else if (preferences.autoCopyOnStop) {
+              copyToClipboard(formatted, result.error || 'Copied to clipboard');
+            }
+          })
+          .catch(() => {
+            if (preferences.autoCopyOnStop) {
+              copyToClipboard(formatted, 'Dictation copied to clipboard');
+            }
+          });
+      } else if (preferences.autoCopyOnStop) {
         copyToClipboard(formatted, 'Dictation copied to clipboard');
       }
 
@@ -250,10 +280,13 @@ export default function App() {
       hasCustomBarPos,
       isFloatingMode,
       preferences.autoCopyOnStop,
+      preferences.autoPasteExternal,
       preferences.autoSaveHistory,
+      preferences.autoToneByApp,
       preferences.captureMode,
       preferences.language,
       preferences.removeFillers,
+      showToast,
       smartCoach,
       snippets,
     ]
@@ -265,8 +298,45 @@ export default function App() {
     hotkeyMode: preferences.hotkeyMode,
     customHotkey: preferences.customHotkey,
     captureMode: preferences.captureMode,
+    whisperModel: preferences.whisperModel,
+    warmMicEnabled: preferences.warmMicEnabled,
+    soundCuesEnabled: preferences.soundCuesEnabled,
+    noiseSuppressionMode: preferences.noiseSuppressionMode,
     onSessionComplete: handleSessionComplete,
   });
+
+  // Sync preferences with Electron main process (global hotkey, overlay, Whisper model)
+  useEffect(() => {
+    const desktop = window.pearlflowDesktop;
+    if (!desktop?.isDesktop) return;
+    desktop
+      .syncPreferences({
+        hotkeyMode: preferences.hotkeyMode,
+        customHotkey: preferences.customHotkey,
+        captureMode: preferences.captureMode,
+        language: preferences.language,
+        autoPasteExternal: preferences.autoPasteExternal,
+        autoToneByApp: preferences.autoToneByApp,
+        showOverlayAlways: preferences.showOverlayAlways,
+        whisperModel: preferences.whisperModel,
+        warmMicEnabled: preferences.warmMicEnabled,
+        soundCuesEnabled: preferences.soundCuesEnabled,
+        noiseSuppressionMode: preferences.noiseSuppressionMode,
+      })
+      .catch(() => undefined);
+  }, [
+    preferences.autoPasteExternal,
+    preferences.autoToneByApp,
+    preferences.captureMode,
+    preferences.customHotkey,
+    preferences.hotkeyMode,
+    preferences.language,
+    preferences.noiseSuppressionMode,
+    preferences.showOverlayAlways,
+    preferences.soundCuesEnabled,
+    preferences.warmMicEnabled,
+    preferences.whisperModel,
+  ]);
 
   useEffect(() => {
     if (engine.isHandsFreeLocked) {
@@ -292,25 +362,93 @@ export default function App() {
     }
   }, [hasCustomBarPos, isFloatingMode]);
 
+  const effectiveOverlayTone: ToneMode =
+    preferences.autoToneByApp && engine.activeApp && !engine.activeApp.isPearlflow
+      ? engine.activeApp.suggestedTone
+      : activeTone;
+
   const livePreviewText = useMemo(() => {
     const combinedRaw = [engine.sessionRawText.trim(), engine.interimText.trim()]
       .filter(Boolean)
       .join(' ');
     if (!combinedRaw) return '';
     return formatLivePreview(combinedRaw, {
-      toneMode: activeTone,
+      toneMode: effectiveOverlayTone,
       removeFillers: preferences.removeFillers,
       dictionary,
       snippets,
     });
   }, [
-    activeTone,
     dictionary,
+    effectiveOverlayTone,
     engine.interimText,
     engine.sessionRawText,
     preferences.removeFillers,
     snippets,
   ]);
+
+  // Push live state to non-stealing Electron overlay window
+  useEffect(() => {
+    const desktop = window.pearlflowDesktop;
+    if (!desktop?.isDesktop) return;
+    desktop.pushOverlayState({
+      isRecording: engine.isRecording,
+      isProcessing: engine.isProcessing,
+      isHandsFreeLocked: engine.isHandsFreeLocked,
+      elapsedMs: engine.elapsedMs,
+      waveformBars: engine.waveformBars,
+      livePreviewText,
+      lastToast: toastMessage,
+      activeApp: engine.activeApp,
+      activeTone: effectiveOverlayTone,
+      theme: preferences.theme,
+      hotkeyMode: preferences.hotkeyMode,
+      customHotkey: preferences.customHotkey,
+      captureMode: preferences.captureMode,
+      whisperStatus: engine.whisperStatus,
+    });
+  }, [
+    effectiveOverlayTone,
+    engine.activeApp,
+    engine.elapsedMs,
+    engine.isHandsFreeLocked,
+    engine.isProcessing,
+    engine.isRecording,
+    engine.waveformBars,
+    engine.whisperStatus,
+    livePreviewText,
+    preferences.captureMode,
+    preferences.customHotkey,
+    preferences.hotkeyMode,
+    preferences.theme,
+    toastMessage,
+  ]);
+
+  // Listen for actions triggered from the non-stealing Desktop Overlay buttons
+  useEffect(() => {
+    const desktop = window.pearlflowDesktop;
+    if (!desktop?.isDesktop) return;
+    return desktop.onOverlayAction((action) => {
+      if (action === 'cancel-recording') {
+        engine.cancelRecording();
+      } else if (action === 'cycle-tone') {
+        const order: ToneMode[] = ['clean', 'email', 'chat', 'code'];
+        const next = order[(order.indexOf(activeTone) + 1) % order.length];
+        setActiveTone(next);
+        setPreferences((prev) => {
+          const updated = { ...prev, defaultTone: next };
+          savePreferences(updated);
+          return updated;
+        });
+      } else if (action === 'hide-overlay') {
+        setPreferences((prev) => {
+          const updated = { ...prev, showOverlayAlways: false };
+          savePreferences(updated);
+          return updated;
+        });
+      }
+    });
+  }, [activeTone, engine]);
 
   const handleToggleFloatingMode = useCallback(() => {
     setIsFloatingMode((prev) => {
@@ -668,11 +806,16 @@ export default function App() {
                   }
                   dictionary={dictionary}
                   snippets={snippets}
+                  isDesktop={engine.isDesktop}
                   isRecording={engine.isRecording}
+                  isProcessing={engine.isProcessing}
                   isHandsFreeLocked={engine.isHandsFreeLocked}
                   isSupported={engine.isSupported}
                   sessionRawText={engine.sessionRawText}
                   interimText={engine.interimText}
+                  activeApp={engine.activeApp}
+                  whisperStatus={engine.whisperStatus}
+                  onInitWhisper={() => engine.initWhisperModel(preferences.whisperModel)}
                   error={engine.error}
                   onClearError={engine.clearError}
                   copied={copied}
@@ -728,6 +871,11 @@ export default function App() {
                   onRefreshDevices={engine.refreshDevices}
                   onExportBackup={handleExportBackup}
                   onImportBackup={handleImportBackup}
+                  isDesktop={engine.isDesktop}
+                  whisperStatus={engine.whisperStatus}
+                  onInitWhisper={(modelId) =>
+                    engine.initWhisperModel(modelId ?? preferences.whisperModel)
+                  }
                 />
               )}
             </>
@@ -749,29 +897,31 @@ export default function App() {
         />
       )}
 
-      {/* Draggable Floating Dictation Bar */}
-      <FloatingDictationBar
-        isRecording={engine.isRecording}
-        isHandsFreeLocked={engine.isHandsFreeLocked}
-        elapsedMs={engine.elapsedMs}
-        waveformBars={engine.waveformBars}
-        hotkeyMode={preferences.hotkeyMode}
-        customHotkey={preferences.customHotkey}
-        captureMode={preferences.captureMode}
-        activeTone={activeTone}
-        theme={preferences.theme}
-        livePreviewText={livePreviewText}
-        draftText={draftText}
-        copied={copied}
-        isFloatingMode={isFloatingMode}
-        onToggleRecording={engine.toggleRecording}
-        onCancelRecording={engine.cancelRecording}
-        onToneChange={handleToneChange}
-        onCopyDraft={() => copyToClipboard(draftText)}
-        onToggleFloatingMode={handleToggleFloatingMode}
-        onPiPBlocked={handlePiPBlocked}
-        onCustomPositionChange={setHasCustomBarPos}
-      />
+      {/* Draggable Floating Dictation Bar (Web mode, or Desktop when native overlay is hidden) */}
+      {(!engine.isDesktop || !preferences.showOverlayAlways) && (
+        <FloatingDictationBar
+          isRecording={engine.isRecording}
+          isHandsFreeLocked={engine.isHandsFreeLocked}
+          elapsedMs={engine.elapsedMs}
+          waveformBars={engine.waveformBars}
+          hotkeyMode={preferences.hotkeyMode}
+          customHotkey={preferences.customHotkey}
+          captureMode={preferences.captureMode}
+          activeTone={activeTone}
+          theme={preferences.theme}
+          livePreviewText={livePreviewText}
+          draftText={draftText}
+          copied={copied}
+          isFloatingMode={isFloatingMode}
+          onToggleRecording={engine.toggleRecording}
+          onCancelRecording={engine.cancelRecording}
+          onToneChange={handleToneChange}
+          onCopyDraft={() => copyToClipboard(draftText)}
+          onToggleFloatingMode={handleToggleFloatingMode}
+          onPiPBlocked={handlePiPBlocked}
+          onCustomPositionChange={setHasCustomBarPos}
+        />
+      )}
 
       <ShortcutsGuideModal
         open={shortcutsGuideOpen}

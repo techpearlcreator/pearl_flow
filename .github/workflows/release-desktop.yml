@@ -1,0 +1,48 @@
+name: Build & Release Pearlflow Desktop
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Download Electron binary & Build Windows executables
+        run: npm run desktop:dist
+
+      - name: Rename assets for clean URLs
+        shell: pwsh
+        run: |
+          if (Test-Path "release/Pearlflow Setup 1.0.0.exe") {
+            Copy-Item "release/Pearlflow Setup 1.0.0.exe" "release/Pearlflow-Setup-1.0.0.exe" -Force
+          }
+          if (Test-Path "release/Pearlflow 1.0.0.exe") {
+            Copy-Item "release/Pearlflow 1.0.0.exe" "release/Pearlflow-1.0.0.exe" -Force
+          }
+
+      - name: Publish to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name == 'main' && 'v1.0.0' || github.ref_name }}
+          name: Pearlflow Desktop ${{ github.ref_name == 'main' && 'v1.0.0' || github.ref_name }}
+          generate_release_notes: true
+          files: |
+            release/Pearlflow-Setup-*.exe
+            release/Pearlflow-*.exe

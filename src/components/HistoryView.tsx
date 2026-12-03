@@ -188,6 +188,14 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                     <span>{entry.wordCount} words</span>
                     <span aria-hidden="true">·</span>
                     <span>{formatDuration(entry.durationMs)}</span>
+                    {entry.targetApp && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-sans rounded bg-zinc-100 dark:bg-white/10 px-1.5 py-0.5 text-[11px] text-zinc-700 dark:text-zinc-200">
+                          → {entry.targetApp}
+                        </span>
+                      </>
+                    )}
                     {entry.isPinned && (
                       <>
                         <span aria-hidden="true">·</span>

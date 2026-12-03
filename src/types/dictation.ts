@@ -1,3 +1,5 @@
+import type { WhisperModelId } from './desktop';
+
 export type ToneMode = 'clean' | 'email' | 'chat' | 'code';
 
 export type HotkeyOption =
@@ -33,6 +35,7 @@ export interface HistoryEntry {
   wordCount: number;
   language: string;
   isPinned: boolean;
+  targetApp?: string;
 }
 
 export interface DictionaryEntry {
@@ -60,6 +63,13 @@ export interface StudioPreferences {
   autoCopyOnStop: boolean;
   autoSaveHistory: boolean;
   defaultTone: ToneMode;
+  autoPasteExternal: boolean;
+  autoToneByApp: boolean;
+  showOverlayAlways: boolean;
+  whisperModel: WhisperModelId;
+  warmMicEnabled: boolean;
+  soundCuesEnabled: boolean;
+  noiseSuppressionMode: boolean;
 }
 
 export interface AudioDeviceOption {

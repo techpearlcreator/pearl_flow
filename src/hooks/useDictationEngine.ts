@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  ActiveAppContext,
+  WhisperModelId,
+  WhisperStatus,
+} from '../types/desktop';
 import {
   AudioDeviceOption,
   CaptureMode,
   CustomHotkey,
   HotkeyOption,
 } from '../types/dictation';
+import { playDictationStartCue, playDictationStopCue } from '../utils/soundCues';
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -58,6 +64,10 @@ const BAR_COUNT = 24;
 const IDLE_BARS = Array.from({ length: BAR_COUNT }, () => 0.08);
 const HOLD_THRESHOLD_MS = 260;
 const DOUBLE_TAP_WINDOW_MS = 340;
+const WHISPER_SAMPLE_RATE = 16000;
+const PRE_ROLL_SAMPLES = Math.round(WHISPER_SAMPLE_RATE * 0.45);
+const INTERIM_POLL_MS = 2400;
+const MAX_INTERIM_SAMPLES = WHISPER_SAMPLE_RATE * 15;
 
 export type DictationTriggerSource = 'hold' | 'double-tap' | 'toggle-key' | 'button';
 
@@ -67,10 +77,14 @@ interface UseDictationEngineOptions {
   hotkeyMode: HotkeyOption;
   customHotkey: CustomHotkey;
   captureMode: CaptureMode;
+  whisperModel: WhisperModelId;
+  warmMicEnabled: boolean;
+  soundCuesEnabled: boolean;
+  noiseSuppressionMode: boolean;
   onSessionComplete: (
     rawText: string,
     durationMs: number,
-    meta: { triggerSource: DictationTriggerSource }
+    meta: { triggerSource: DictationTriggerSource; activeApp: ActiveAppContext | null }
   ) => void;
 }
 
@@ -132,15 +146,70 @@ function joinWithSpace(existing: string, segment: string): string {
   return `${existing.trimEnd()} ${cleanSeg}`;
 }
 
+/**
+ * Anti-aliased decimation from device sample rate (e.g. 48kHz / 44.1kHz) to 16kHz
+ * using boxcar window averaging so high-frequency consonants stay sharp.
+ */
+function downsampleTo16k(input: Float32Array, inputRate: number): Float32Array {
+  if (inputRate === WHISPER_SAMPLE_RATE) {
+    return new Float32Array(input);
+  }
+  const ratio = inputRate / WHISPER_SAMPLE_RATE;
+  const outputLength = Math.max(1, Math.floor(input.length / ratio));
+  const result = new Float32Array(outputLength);
+  let offsetBuffer = 0;
+  for (let i = 0; i < outputLength; i += 1) {
+    const nextOffsetBuffer = Math.min(input.length, Math.round((i + 1) * ratio));
+    let accum = 0;
+    let count = 0;
+    for (let j = offsetBuffer; j < nextOffsetBuffer; j += 1) {
+      accum += input[j];
+      count += 1;
+    }
+    result[i] = count > 0 ? accum / count : input[Math.min(input.length - 1, offsetBuffer)];
+    offsetBuffer = nextOffsetBuffer;
+  }
+  return result;
+}
+
+function concatFloat32(chunks: Float32Array[], maxTailSamples?: number): Float32Array {
+  let total = 0;
+  for (const chunk of chunks) {
+    total += chunk.length;
+  }
+  if (total === 0) return new Float32Array(0);
+
+  const merged = new Float32Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.length;
+  }
+
+  if (maxTailSamples && merged.length > maxTailSamples) {
+    return merged.slice(merged.length - maxTailSamples);
+  }
+  return merged;
+}
+
 export function useDictationEngine({
   language,
   selectedDeviceId,
   hotkeyMode,
   customHotkey,
   captureMode,
+  whisperModel,
+  warmMicEnabled,
+  soundCuesEnabled,
+  noiseSuppressionMode,
   onSessionComplete,
 }: UseDictationEngineOptions) {
+  const desktopApi =
+    typeof window !== 'undefined' ? window.pearlflowDesktop : undefined;
+  const isDesktop = Boolean(desktopApi?.isDesktop);
+
   const [isRecording, setIsRecording] = useState(false);
+  const [isProcessing, setIsProcessing] = useState(false);
   const [isHandsFreeLocked, setIsHandsFreeLocked] = useState(false);
   const [interimText, setInterimText] = useState('');
   const [sessionRawText, setSessionRawText] = useState('');
@@ -148,25 +217,51 @@ export function useDictationEngine({
   const [waveformBars, setWaveformBars] = useState<number[]>(IDLE_BARS);
   const [error, setError] = useState<string | null>(null);
   const [audioDevices, setAudioDevices] = useState<AudioDeviceOption[]>([]);
+  const [activeApp, setActiveApp] = useState<ActiveAppContext | null>(null);
+  const [whisperStatus, setWhisperStatus] = useState<WhisperStatus>({
+    state: 'uninitialized',
+    modelId: whisperModel,
+    progress: 0,
+    message: 'Offline Whisper ready to initialize',
+    isCached: false,
+  });
 
-  const isSupported = Boolean(getSpeechRecognitionConstructor());
+  const isSupported = isDesktop || Boolean(getSpeechRecognitionConstructor());
 
   const isRecordingRef = useRef(false);
   const isHandsFreeLockedRef = useRef(false);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
-  const rafRef = useRef<number | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const workletRef = useRef<AudioWorkletNode | null>(null);
+  const processorRef = useRef<ScriptProcessorNode | null>(null);
+  const gainRef = useRef<GainNode | null>(null);
+  const pipelineInitPromiseRef = useRef<Promise<boolean> | null>(null);
+
+  const waveTimerRef = useRef<number | null>(null);
   const timerRef = useRef<number | null>(null);
+  const interimTimerRef = useRef<number | null>(null);
+  const interimBusyRef = useRef(false);
   const startTimeRef = useRef<number>(0);
 
-  // Accumulated transcripts across continuous restarts
+  // Desktop 16kHz PCM buffer + pre-roll ring buffer
+  const pcmChunksRef = useRef<Float32Array[]>([]);
+  const preRollChunksRef = useRef<Float32Array[]>([]);
+  const preRollSampleCountRef = useRef<number>(0);
+  const activeAppRef = useRef<ActiveAppContext | null>(null);
+  const whisperStatusRef = useRef<WhisperStatus>(whisperStatus);
+  whisperStatusRef.current = whisperStatus;
+  const warmMicEnabledRef = useRef(warmMicEnabled);
+  warmMicEnabledRef.current = warmMicEnabled;
+
+  // Accumulated transcripts across continuous restarts (Web Speech API)
   const committedSessionRef = useRef<string>('');
   const currentRunFinalCountRef = useRef<number>(0);
   const currentRunTextRef = useRef<string>('');
   const latestInterimRef = useRef<string>('');
 
-  // Wispr Flow smart shortcut state
+  // Smart dual-mode shortcut state
   const holdActiveRef = useRef(false);
   const pressDownTimeRef = useRef<number>(0);
   const lastTapUpTimeRef = useRef<number>(0);
@@ -175,6 +270,35 @@ export function useDictationEngine({
 
   const onSessionCompleteRef = useRef(onSessionComplete);
   onSessionCompleteRef.current = onSessionComplete;
+
+  useEffect(() => {
+    if (!desktopApi) return;
+    desktopApi
+      .getWhisperStatus()
+      .then((status) => {
+        if (status) setWhisperStatus(status);
+      })
+      .catch(() => undefined);
+
+    const unsub = desktopApi.onWhisperStatus((status) => {
+      setWhisperStatus(status);
+    });
+    return unsub;
+  }, [desktopApi]);
+
+  const initWhisperModel = useCallback(
+    async (modelId: WhisperModelId = whisperModel) => {
+      if (!desktopApi) return;
+      try {
+        const status = await desktopApi.initWhisperModel(modelId);
+        if (status) setWhisperStatus(status);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setError(`Could not initialize offline Whisper model: ${msg}`);
+      }
+    },
+    [desktopApi, whisperModel]
+  );
 
   const refreshDevices = useCallback(async () => {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) {
@@ -204,15 +328,51 @@ export function useDictationEngine({
     }
   }, [refreshDevices]);
 
-  const cleanupAudio = useCallback(() => {
-    if (rafRef.current !== null) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
+  const stopSessionTimers = useCallback(() => {
+    if (waveTimerRef.current !== null) {
+      window.clearInterval(waveTimerRef.current);
+      waveTimerRef.current = null;
     }
     if (timerRef.current !== null) {
       window.clearInterval(timerRef.current);
       timerRef.current = null;
     }
+    if (interimTimerRef.current !== null) {
+      window.clearInterval(interimTimerRef.current);
+      interimTimerRef.current = null;
+    }
+    setWaveformBars(IDLE_BARS);
+  }, []);
+
+  const teardownAudioPipeline = useCallback(() => {
+    stopSessionTimers();
+    if (workletRef.current) {
+      workletRef.current.port.onmessage = null;
+      try {
+        workletRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      workletRef.current = null;
+    }
+    if (processorRef.current) {
+      processorRef.current.onaudioprocess = null;
+      try {
+        processorRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      processorRef.current = null;
+    }
+    if (gainRef.current) {
+      try {
+        gainRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      gainRef.current = null;
+    }
+    analyserRef.current = null;
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
@@ -221,10 +381,184 @@ export function useDictationEngine({
       audioCtxRef.current.close().catch(() => undefined);
       audioCtxRef.current = null;
     }
-    setWaveformBars(IDLE_BARS);
+    preRollChunksRef.current = [];
+    preRollSampleCountRef.current = 0;
+  }, [stopSessionTimers]);
+
+  const pushResampledFrame = useCallback((resampled: Float32Array) => {
+    if (isRecordingRef.current) {
+      pcmChunksRef.current.push(resampled);
+      return;
+    }
+    if (warmMicEnabledRef.current) {
+      preRollChunksRef.current.push(resampled);
+      preRollSampleCountRef.current += resampled.length;
+      while (
+        preRollSampleCountRef.current > PRE_ROLL_SAMPLES &&
+        preRollChunksRef.current.length > 1
+      ) {
+        const dropped = preRollChunksRef.current.shift();
+        if (dropped) {
+          preRollSampleCountRef.current -= dropped.length;
+        }
+      }
+    }
+  }, []);
+
+  const ensureAudioPipeline = useCallback(async (): Promise<boolean> => {
+    if (streamRef.current && audioCtxRef.current && analyserRef.current) {
+      if (audioCtxRef.current.state === 'suspended') {
+        await audioCtxRef.current.resume().catch(() => undefined);
+      }
+      return true;
+    }
+
+    if (pipelineInitPromiseRef.current) {
+      return pipelineInitPromiseRef.current;
+    }
+
+    const initPromise = (async (): Promise<boolean> => {
+      if (!navigator.mediaDevices?.getUserMedia) return false;
+
+      try {
+        const audioConstraints: MediaTrackConstraints = {
+          echoCancellation: noiseSuppressionMode,
+          noiseSuppression: noiseSuppressionMode,
+          autoGainControl: true,
+          channelCount: 1,
+          ...(selectedDeviceId ? { deviceId: { exact: selectedDeviceId } } : {}),
+        };
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+        streamRef.current = stream;
+        refreshDevices();
+
+        const AudioContextCtor =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!AudioContextCtor) return false;
+
+        const ctx = new AudioContextCtor();
+        audioCtxRef.current = ctx;
+        if (ctx.state === 'suspended') {
+          await ctx.resume().catch(() => undefined);
+        }
+
+        const source = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 128;
+        analyser.smoothingTimeConstant = 0.72;
+        source.connect(analyser);
+        analyserRef.current = analyser;
+
+        if (desktopApi) {
+          const muteGain = ctx.createGain();
+          muteGain.gain.value = 0;
+          gainRef.current = muteGain;
+          muteGain.connect(ctx.destination);
+
+          let workletAttached = false;
+          if (ctx.audioWorklet) {
+            try {
+              await ctx.audioWorklet.addModule('./pcm-worklet.js');
+              const worklet = new AudioWorkletNode(ctx, 'pearlflow-pcm-processor');
+              worklet.port.onmessage = (event: MessageEvent<Float32Array>) => {
+                const rawFrame = event.data;
+                if (!rawFrame || rawFrame.length === 0) return;
+                pushResampledFrame(downsampleTo16k(rawFrame, ctx.sampleRate));
+              };
+              source.connect(worklet);
+              worklet.connect(muteGain);
+              workletRef.current = worklet;
+              workletAttached = true;
+            } catch {
+              workletAttached = false;
+            }
+          }
+
+          if (!workletAttached) {
+            const processor = ctx.createScriptProcessor(4096, 1, 1);
+            processor.onaudioprocess = (event: AudioProcessingEvent) => {
+              const channel = event.inputBuffer.getChannelData(0);
+              pushResampledFrame(downsampleTo16k(channel, ctx.sampleRate));
+            };
+            source.connect(processor);
+            processor.connect(muteGain);
+            processorRef.current = processor;
+          }
+        }
+
+        return true;
+      } catch (err) {
+        const domErr = err as DOMException;
+        if (domErr?.name === 'NotAllowedError' || domErr?.name === 'PermissionDeniedError') {
+          setError('Microphone permission denied. Allow microphone access in your OS/app settings.');
+        }
+        return false;
+      } finally {
+        pipelineInitPromiseRef.current = null;
+      }
+    })();
+
+    pipelineInitPromiseRef.current = initPromise;
+    return initPromise;
+  }, [
+    desktopApi,
+    noiseSuppressionMode,
+    pushResampledFrame,
+    refreshDevices,
+    selectedDeviceId,
+  ]);
+
+  // Keep mic warm on desktop for zero-delay capture and pre-roll buffer
+  useEffect(() => {
+    if (!isDesktop) return;
+    if (!warmMicEnabled) {
+      if (!isRecordingRef.current) {
+        teardownAudioPipeline();
+      }
+      return;
+    }
+
+    // Re-open clean pipeline when device or noise-suppression settings change
+    if (!isRecordingRef.current && streamRef.current) {
+      teardownAudioPipeline();
+    }
+    ensureAudioPipeline().catch(() => undefined);
+  }, [
+    ensureAudioPipeline,
+    isDesktop,
+    noiseSuppressionMode,
+    selectedDeviceId,
+    teardownAudioPipeline,
+    warmMicEnabled,
+  ]);
+
+  const startWaveformInterval = useCallback(() => {
+    if (waveTimerRef.current !== null) {
+      window.clearInterval(waveTimerRef.current);
+    }
+    const analyser = analyserRef.current;
+    if (!analyser) return;
+
+    const dataArray = new Uint8Array(analyser.frequencyBinCount);
+    waveTimerRef.current = window.setInterval(() => {
+      if (!isRecordingRef.current) return;
+      analyser.getByteFrequencyData(dataArray);
+
+      const nextBars: number[] = [];
+      const binStep = Math.max(1, Math.floor(dataArray.length / BAR_COUNT));
+      for (let i = 0; i < BAR_COUNT; i += 1) {
+        const value = dataArray[Math.min(dataArray.length - 1, i * binStep)] / 255;
+        const centerWeight = 1 - Math.abs(i - (BAR_COUNT - 1) / 2) / BAR_COUNT;
+        const level = Math.max(0.1, Math.min(1, value * (0.75 + centerWeight * 0.55)));
+        nextBars.push(level);
+      }
+      setWaveformBars(nextBars);
+    }, 45);
   }, []);
 
   const resetSessionBuffers = useCallback(() => {
+    pcmChunksRef.current = [];
     committedSessionRef.current = '';
     currentRunFinalCountRef.current = 0;
     currentRunTextRef.current = '';
@@ -241,6 +575,9 @@ export function useDictationEngine({
     holdActiveRef.current = false;
     setIsRecording(false);
     setIsHandsFreeLocked(false);
+    setIsProcessing(false);
+    activeAppRef.current = null;
+    setActiveApp(null);
 
     if (singleTapStopTimerRef.current !== null) {
       window.clearTimeout(singleTapStopTimerRef.current);
@@ -258,11 +595,15 @@ export function useDictationEngine({
       }
     }
 
-    cleanupAudio();
+    if (isDesktop && warmMicEnabledRef.current) {
+      stopSessionTimers();
+    } else {
+      teardownAudioPipeline();
+    }
     resetSessionBuffers();
-  }, [cleanupAudio, resetSessionBuffers]);
+  }, [isDesktop, resetSessionBuffers, stopSessionTimers, teardownAudioPipeline]);
 
-  const finalizeSession = useCallback(() => {
+  const finalizeSession = useCallback(async () => {
     if (!isRecordingRef.current) return;
     isRecordingRef.current = false;
     isHandsFreeLockedRef.current = false;
@@ -270,11 +611,60 @@ export function useDictationEngine({
     setIsRecording(false);
     setIsHandsFreeLocked(false);
 
+    if (soundCuesEnabled) {
+      playDictationStopCue();
+    }
+
     if (singleTapStopTimerRef.current !== null) {
       window.clearTimeout(singleTapStopTimerRef.current);
       singleTapStopTimerRef.current = null;
     }
 
+    const durationMs = startTimeRef.current ? Date.now() - startTimeRef.current : 0;
+    const triggerSource = triggerSourceRef.current;
+    const capturedContext = activeAppRef.current;
+
+    if (desktopApi) {
+      const capturedChunks = pcmChunksRef.current;
+      if (warmMicEnabledRef.current) {
+        stopSessionTimers();
+      } else {
+        teardownAudioPipeline();
+      }
+      resetSessionBuffers();
+
+      const fullPcm = concatFloat32(capturedChunks);
+      if (fullPcm.length < WHISPER_SAMPLE_RATE * 0.16) {
+        activeAppRef.current = null;
+        setActiveApp(null);
+        return;
+      }
+
+      setIsProcessing(true);
+      try {
+        const transcript = await desktopApi.transcribeAudio(
+          fullPcm,
+          whisperModel,
+          language
+        );
+        if (transcript.trim().length > 0) {
+          onSessionCompleteRef.current(transcript.trim(), durationMs, {
+            triggerSource,
+            activeApp: capturedContext,
+          });
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setError(`Offline Whisper transcription error: ${msg}`);
+      } finally {
+        setIsProcessing(false);
+        activeAppRef.current = null;
+        setActiveApp(null);
+      }
+      return;
+    }
+
+    // Browser Web Speech API finalization
     const rec = recognitionRef.current;
     recognitionRef.current = null;
     if (rec) {
@@ -286,9 +676,8 @@ export function useDictationEngine({
       }
     }
 
-    cleanupAudio();
+    teardownAudioPipeline();
 
-    const durationMs = startTimeRef.current ? Date.now() - startTimeRef.current : 0;
     const base = [committedSessionRef.current, currentRunTextRef.current]
       .filter((part) => part.trim().length > 0)
       .join(' ')
@@ -299,28 +688,47 @@ export function useDictationEngine({
       .join(' ')
       .trim();
 
-    const triggerSource = triggerSourceRef.current;
     resetSessionBuffers();
 
     if (combinedRaw.length > 0) {
-      onSessionCompleteRef.current(combinedRaw, durationMs, { triggerSource });
+      onSessionCompleteRef.current(combinedRaw, durationMs, {
+        triggerSource,
+        activeApp: null,
+      });
     }
-  }, [cleanupAudio, resetSessionBuffers]);
+  }, [
+    desktopApi,
+    language,
+    resetSessionBuffers,
+    soundCuesEnabled,
+    stopSessionTimers,
+    teardownAudioPipeline,
+    whisperModel,
+  ]);
 
   const startRecording = useCallback(
     async (locked = false) => {
       if (isRecordingRef.current) return;
 
-      const SpeechRecognitionCtor = getSpeechRecognitionConstructor();
-      if (!SpeechRecognitionCtor) {
-        setError(
-          'Speech recognition is not supported in this browser. Try Chrome, Edge, or Safari for live voice capture.'
-        );
-        return;
+      if (!desktopApi) {
+        const SpeechRecognitionCtor = getSpeechRecognitionConstructor();
+        if (!SpeechRecognitionCtor) {
+          setError(
+            'Speech recognition is not supported in this browser. Try Chrome, Edge, or Safari for live voice capture.'
+          );
+          return;
+        }
       }
 
       setError(null);
       resetSessionBuffers();
+
+      // Prepend warm 450ms pre-roll audio so first spoken syllable is never clipped
+      if (desktopApi && preRollChunksRef.current.length > 0) {
+        pcmChunksRef.current = [...preRollChunksRef.current];
+        preRollChunksRef.current = [];
+        preRollSampleCountRef.current = 0;
+      }
 
       isRecordingRef.current = true;
       isHandsFreeLockedRef.current = locked;
@@ -328,70 +736,59 @@ export function useDictationEngine({
       setIsHandsFreeLocked(locked);
       startTimeRef.current = Date.now();
 
+      if (soundCuesEnabled) {
+        playDictationStartCue();
+      }
+
       timerRef.current = window.setInterval(() => {
         if (startTimeRef.current) {
           setElapsedMs(Date.now() - startTimeRef.current);
         }
       }, 100);
 
-      // Start Web Audio waveform visualizer
-      try {
-        if (navigator.mediaDevices?.getUserMedia) {
-          const audioConstraints: MediaTrackConstraints | boolean = selectedDeviceId
-            ? { deviceId: { exact: selectedDeviceId } }
-            : true;
-          const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
-
-          if (!isRecordingRef.current) {
-            stream.getTracks().forEach((t) => t.stop());
-            return;
-          }
-
-          streamRef.current = stream;
-          refreshDevices();
-
-          const AudioContextCtor =
-            window.AudioContext ||
-            (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-
-          if (AudioContextCtor) {
-            const ctx = new AudioContextCtor();
-            audioCtxRef.current = ctx;
-            const source = ctx.createMediaStreamSource(stream);
-            const analyser = ctx.createAnalyser();
-            analyser.fftSize = 128;
-            analyser.smoothingTimeConstant = 0.72;
-            source.connect(analyser);
-
-            const dataArray = new Uint8Array(analyser.frequencyBinCount);
-            const tick = () => {
-              if (!isRecordingRef.current) return;
-              analyser.getByteFrequencyData(dataArray);
-
-              const nextBars: number[] = [];
-              const binStep = Math.max(1, Math.floor(dataArray.length / BAR_COUNT));
-              for (let i = 0; i < BAR_COUNT; i++) {
-                const value = dataArray[Math.min(dataArray.length - 1, i * binStep)] / 255;
-                const centerWeight = 1 - Math.abs(i - (BAR_COUNT - 1) / 2) / BAR_COUNT;
-                const level = Math.max(0.1, Math.min(1, value * (0.75 + centerWeight * 0.55)));
-                nextBars.push(level);
-              }
-              setWaveformBars(nextBars);
-              rafRef.current = requestAnimationFrame(tick);
-            };
-            rafRef.current = requestAnimationFrame(tick);
-          }
-        }
-      } catch (err) {
-        const domErr = err as DOMException;
-        if (domErr?.name === 'NotAllowedError' || domErr?.name === 'PermissionDeniedError') {
-          setError('Microphone permission denied. Allow microphone access in your browser settings.');
-          finalizeSession();
-          return;
-        }
+      const ready = await ensureAudioPipeline();
+      if (!isRecordingRef.current) return;
+      if (ready) {
+        startWaveformInterval();
       }
 
-      // Start Web Speech API Recognizer
+      if (desktopApi) {
+        if (whisperStatusRef.current.state === 'uninitialized') {
+          desktopApi.initWhisperModel(whisperModel).catch(() => undefined);
+        }
+
+        // Periodic live preview transcription while speaking (local ONNX)
+        interimTimerRef.current = window.setInterval(async () => {
+          if (!isRecordingRef.current || interimBusyRef.current) return;
+          if (whisperStatusRef.current.state !== 'ready') return;
+
+          const snapshot = concatFloat32(pcmChunksRef.current, MAX_INTERIM_SAMPLES);
+          if (snapshot.length < WHISPER_SAMPLE_RATE * 0.6) return;
+
+          interimBusyRef.current = true;
+          try {
+            const partial = await desktopApi.transcribeAudio(
+              snapshot,
+              whisperModel,
+              language
+            );
+            if (isRecordingRef.current && partial.trim()) {
+              setSessionRawText(partial.trim());
+            }
+          } catch {
+            // Ignore transient interim errors
+          } finally {
+            interimBusyRef.current = false;
+          }
+        }, INTERIM_POLL_MS);
+
+        return;
+      }
+
+      // Start Web Speech API Recognizer (browser fallback)
+      const SpeechRecognitionCtor = getSpeechRecognitionConstructor();
+      if (!SpeechRecognitionCtor) return;
+
       try {
         const recognition = new SpeechRecognitionCtor();
         recognition.continuous = true;
@@ -404,7 +801,7 @@ export function useDictationEngine({
           let finalCountThisEvent = 0;
           let interimJoined = '';
 
-          for (let i = 0; i < event.results.length; i++) {
+          for (let i = 0; i < event.results.length; i += 1) {
             const result = event.results[i];
             const transcript = result[0]?.transcript ?? '';
             if (result.isFinal) {
@@ -462,7 +859,6 @@ export function useDictationEngine({
         };
 
         recognition.onend = () => {
-          // Commit completed run text with a space before restarting continuous stream
           if (currentRunTextRef.current.trim()) {
             committedSessionRef.current = joinWithSpace(
               committedSessionRef.current,
@@ -488,24 +884,88 @@ export function useDictationEngine({
         finalizeSession();
       }
     },
-    [finalizeSession, language, refreshDevices, resetSessionBuffers, selectedDeviceId]
+    [
+      desktopApi,
+      ensureAudioPipeline,
+      finalizeSession,
+      language,
+      resetSessionBuffers,
+      soundCuesEnabled,
+      startWaveformInterval,
+      whisperModel,
+    ]
   );
 
   const stopRecording = useCallback(() => {
     finalizeSession();
   }, [finalizeSession]);
 
-  const toggleRecording = useCallback(() => {
+  const toggleRecording = useCallback(async () => {
     if (isRecordingRef.current) {
       stopRecording();
     } else {
       triggerSourceRef.current = 'button';
+      if (desktopApi) {
+        const ctx = await desktopApi.getActiveAppContext().catch(() => null);
+        activeAppRef.current = ctx;
+        setActiveApp(ctx);
+      }
       startRecording(true);
     }
-  }, [startRecording, stopRecording]);
+  }, [desktopApi, startRecording, stopRecording]);
 
-  // Wispr Flow Dual Shortcut Listener: Hold-to-Talk + Double-Tap Hands-Free Lock + Esc Cancel
+  // Desktop global OS keyboard hook commands from Electron Main Process
   useEffect(() => {
+    if (!desktopApi) return;
+
+    const unsub = desktopApi.onGlobalDictationCommand((cmd) => {
+      if (cmd.activeApp) {
+        activeAppRef.current = cmd.activeApp;
+        setActiveApp(cmd.activeApp);
+      }
+
+      if (cmd.type === 'start') {
+        triggerSourceRef.current = cmd.triggerSource;
+        startRecording(cmd.triggerSource === 'double-tap');
+        return;
+      }
+
+      if (cmd.type === 'lock-hands-free') {
+        isHandsFreeLockedRef.current = true;
+        triggerSourceRef.current = 'double-tap';
+        setIsHandsFreeLocked(true);
+        return;
+      }
+
+      if (cmd.type === 'stop') {
+        finalizeSession();
+        return;
+      }
+
+      if (cmd.type === 'cancel') {
+        cancelRecording();
+        return;
+      }
+
+      if (cmd.type === 'toggle') {
+        if (isRecordingRef.current) {
+          finalizeSession();
+        } else {
+          triggerSourceRef.current = cmd.triggerSource;
+          startRecording(true);
+        }
+      }
+    });
+
+    return unsub;
+  }, [cancelRecording, desktopApi, finalizeSession, startRecording]);
+
+  // Browser-only keyboard listener (and bare Space inside Pearlflow Studio)
+  useEffect(() => {
+    if (isDesktop && hotkeyMode !== 'space') {
+      return;
+    }
+
     const primaryCode = getPrimaryKeyCode(hotkeyMode, customHotkey);
 
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -540,7 +1000,6 @@ export function useDictationEngine({
         return;
       }
 
-      // Smart mode: Hold-to-Talk + Double-Tap Hands-Free Lock
       if (isHandsFreeLockedRef.current) {
         stopRecording();
         return;
@@ -555,7 +1014,6 @@ export function useDictationEngine({
       }
 
       if (sinceLastTap <= DOUBLE_TAP_WINDOW_MS) {
-        // Double-tap detected -> lock into Hands-Free mode!
         holdActiveRef.current = false;
         isHandsFreeLockedRef.current = true;
         triggerSourceRef.current = 'double-tap';
@@ -566,7 +1024,6 @@ export function useDictationEngine({
         return;
       }
 
-      // First press: begin capture
       pressDownTimeRef.current = now;
       holdActiveRef.current = true;
       triggerSourceRef.current = 'hold';
@@ -591,10 +1048,8 @@ export function useDictationEngine({
         const heldMs = Date.now() - pressDownTimeRef.current;
 
         if (heldMs >= HOLD_THRESHOLD_MS) {
-          // User was holding-to-talk -> finalize immediately on release
           stopRecording();
         } else {
-          // Short tap -> record tap timestamp and give 320ms window for a second tap to lock hands-free
           lastTapUpTimeRef.current = Date.now();
           singleTapStopTimerRef.current = window.setTimeout(() => {
             singleTapStopTimerRef.current = null;
@@ -607,7 +1062,11 @@ export function useDictationEngine({
     };
 
     const handleWindowBlur = () => {
-      if ((captureMode === 'hold' || captureMode === 'smart') && holdActiveRef.current && !isHandsFreeLockedRef.current) {
+      if (
+        (captureMode === 'hold' || captureMode === 'smart') &&
+        holdActiveRef.current &&
+        !isHandsFreeLockedRef.current
+      ) {
         holdActiveRef.current = false;
         stopRecording();
       }
@@ -627,6 +1086,7 @@ export function useDictationEngine({
     captureMode,
     customHotkey,
     hotkeyMode,
+    isDesktop,
     startRecording,
     stopRecording,
     toggleRecording,
@@ -645,13 +1105,15 @@ export function useDictationEngine({
           // ignore
         }
       }
-      cleanupAudio();
+      teardownAudioPipeline();
     };
-  }, [cleanupAudio]);
+  }, [teardownAudioPipeline]);
 
   return {
+    isDesktop,
     isSupported,
     isRecording,
+    isProcessing,
     isHandsFreeLocked,
     interimText,
     sessionRawText,
@@ -659,6 +1121,9 @@ export function useDictationEngine({
     waveformBars,
     error,
     audioDevices,
+    activeApp,
+    whisperStatus,
+    initWhisperModel,
     startRecording: () => startRecording(true),
     stopRecording,
     cancelRecording,

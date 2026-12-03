@@ -58,7 +58,7 @@ export const ShortcutsGuideModal: React.FC<ShortcutsGuideModalProps> = ({
               Shortcuts & Voice Commands Reference
             </h2>
             <p className="text-xs text-zinc-600 dark:text-zinc-400">
-              Wispr-style hold & double-tap dictation. Speaking pauses stay inline — only say &ldquo;next line&rdquo; when you want a break.
+              Instant hold &amp; double-tap dictation. Speaking pauses stay inline — only say &ldquo;next line&rdquo; when you want a break.
             </p>
           </div>
           <button
