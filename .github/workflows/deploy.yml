@@ -37,9 +37,8 @@ jobs:
           fi
 
       - name: Build Pearlflow for GitHub Pages
-        env:
-          REPO_NAME: ${{ github.event.repository.name }}
         run: |
+          REPO_NAME="${GITHUB_REPOSITORY#*/}"
           if [[ "$REPO_NAME" == *.github.io ]]; then
             export VITE_BASE_PATH="/"
           else
