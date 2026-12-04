@@ -12,6 +12,8 @@ permissions:
 jobs:
   build-windows:
     runs-on: windows-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: false
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -24,18 +26,15 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Download Electron binary & Build Windows executables
-        run: npm run desktop:dist
-
-      - name: Rename assets for clean URLs
+      - name: Ensure Electron binary is present
         shell: pwsh
         run: |
-          if (Test-Path "release/Pearlflow Setup 1.0.0.exe") {
-            Copy-Item "release/Pearlflow Setup 1.0.0.exe" "release/Pearlflow-Setup-1.0.0.exe" -Force
+          if (-not (Test-Path "node_modules/electron/dist/electron.exe")) {
+            node node_modules/electron/install.js
           }
-          if (Test-Path "release/Pearlflow 1.0.0.exe") {
-            Copy-Item "release/Pearlflow 1.0.0.exe" "release/Pearlflow-1.0.0.exe" -Force
-          }
+
+      - name: Build Windows executables
+        run: npm run desktop:dist
 
       - name: Publish to GitHub Release
         uses: softprops/action-gh-release@v2

@@ -23,12 +23,14 @@
     "appId": "com.pearlflow.desktop",
     "productName": "Pearlflow",
     "npmRebuild": false,
+    "compression": "normal",
     "directories": {
       "output": "release"
     },
     "files": [
       "dist/**/*",
       "dist-electron/**/*",
+      "public/icon.ico",
       "public/pwa-192x192.png",
       "public/pwa-512x512.png",
       "package.json"
@@ -45,13 +47,18 @@
         "nsis",
         "portable"
       ],
-      "icon": "public/pwa-512x512.png"
+      "icon": "public/icon.ico",
+      "signAndEditExecutable": false
     },
     "nsis": {
+      "artifactName": "Pearlflow-Setup-${version}.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true
+    },
+    "portable": {
+      "artifactName": "Pearlflow-${version}.${ext}"
     },
     "mac": {
       "target": [

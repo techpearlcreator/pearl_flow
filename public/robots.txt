@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://techpearlcreator.github.io/pearl_flow/sitemap.xml
