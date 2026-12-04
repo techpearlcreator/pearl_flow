@@ -14,6 +14,8 @@ jobs:
     runs-on: windows-latest
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: false
+      ELECTRON_CACHE: ${{ runner.temp }}\electron-cache
+      ELECTRON_BUILDER_CACHE: ${{ runner.temp }}\electron-builder-cache
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -23,13 +25,17 @@ jobs:
         with:
           node-version: 22
 
-      - name: Exclude workspace from Windows Defender scan
+      - name: Exclude workspace and caches from Windows Defender scan
         shell: pwsh
         run: |
-          try {
-            Add-MpPreference -ExclusionPath "${{ github.workspace }}"
-          } catch {
-            Write-Host "Skipping Defender exclusion: $_"
+          foreach ($p in @("${{ github.workspace }}", "${{ runner.temp }}", $env:LOCALAPPDATA)) {
+            if ($p) {
+              try {
+                Add-MpPreference -ExclusionPath $p
+              } catch {
+                Write-Host "Skipping Defender exclusion for $p : $_"
+              }
+            }
           }
 
       - name: Install dependencies
@@ -46,10 +52,32 @@ jobs:
         run: npm run desktop:build
 
       - name: Package Windows Installer (.exe)
-        run: npx electron-builder --win nsis --config.compression=store
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $logFile = "${{ runner.temp }}\nsis-build.log"
+          npx electron-builder --win nsis --config.compression=store *>&1 | Tee-Object -FilePath $logFile
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            $tail = (Get-Content -Path $logFile -Tail 40) -join "`n"
+            $encoded = $tail.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Output "::error title=NSIS Build Failure::$encoded"
+            exit $code
+          }
 
       - name: Package Windows Portable (.exe)
-        run: npx electron-builder --win portable --config.compression=store
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $logFile = "${{ runner.temp }}\portable-build.log"
+          npx electron-builder --win portable --config.compression=store *>&1 | Tee-Object -FilePath $logFile
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            $tail = (Get-Content -Path $logFile -Tail 40) -join "`n"
+            $encoded = $tail.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Output "::error title=Portable Build Failure::$encoded"
+            exit $code
+          }
 
       - name: Publish to GitHub Release
         uses: softprops/action-gh-release@v2

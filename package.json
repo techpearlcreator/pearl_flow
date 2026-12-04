@@ -48,7 +48,8 @@
         "portable"
       ],
       "icon": "public/icon.ico",
-      "signAndEditExecutable": false
+      "signAndEditExecutable": false,
+      "signExecutable": false
     },
     "nsis": {
       "artifactName": "Pearlflow-Setup-${version}.${ext}",
