@@ -23,6 +23,15 @@ jobs:
         with:
           node-version: 22
 
+      - name: Exclude workspace from Windows Defender scan
+        shell: pwsh
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath "${{ github.workspace }}"
+          } catch {
+            Write-Host "Skipping Defender exclusion: $_"
+          }
+
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
@@ -33,8 +42,14 @@ jobs:
             node node_modules/electron/install.js
           }
 
-      - name: Build Windows executables
-        run: npm run desktop:dist
+      - name: Build renderer and Electron bundles
+        run: npm run desktop:build
+
+      - name: Package Windows Installer (.exe)
+        run: npx electron-builder --win nsis --config.compression=store
+
+      - name: Package Windows Portable (.exe)
+        run: npx electron-builder --win portable --config.compression=store
 
       - name: Publish to GitHub Release
         uses: softprops/action-gh-release@v2
