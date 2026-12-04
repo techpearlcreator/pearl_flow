@@ -14,8 +14,6 @@ jobs:
     runs-on: windows-latest
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: false
-      ELECTRON_CACHE: ${{ runner.temp }}\electron-cache
-      ELECTRON_BUILDER_CACHE: ${{ runner.temp }}\electron-builder-cache
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -25,15 +23,17 @@ jobs:
         with:
           node-version: 22
 
-      - name: Exclude workspace and caches from Windows Defender scan
+      - name: Configure caches and Defender exclusions
         shell: pwsh
         run: |
+          "ELECTRON_CACHE=${{ runner.temp }}\electron-cache" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "ELECTRON_BUILDER_CACHE=${{ runner.temp }}\electron-builder-cache" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           foreach ($p in @("${{ github.workspace }}", "${{ runner.temp }}", $env:LOCALAPPDATA)) {
             if ($p) {
               try {
                 Add-MpPreference -ExclusionPath $p
               } catch {
-                Write-Host "Skipping Defender exclusion for $p : $_"
+                Write-Host "Skipping Defender exclusion for $p"
               }
             }
           }
