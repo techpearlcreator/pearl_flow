@@ -186,14 +186,14 @@ const DOWNLOAD_FILES: Record<
     label: 'Windows Installer',
     fileName: 'Pearlflow Setup 1.0.0.exe',
     releaseAsset: 'Pearlflow-Setup-1.0.0.exe',
-    size: '~251 MB',
+    size: '~241 MB',
     note: 'Standard NSIS installer with Start Menu & Desktop shortcuts (Windows 10/11 x64).',
   },
   portable: {
     label: 'Windows Portable',
     fileName: 'Pearlflow 1.0.0.exe',
     releaseAsset: 'Pearlflow-1.0.0.exe',
-    size: '~211 MB',
+    size: '~932 MB',
     note: 'Single standalone executable — launch directly from any folder or USB drive.',
   },
 };
@@ -1277,6 +1277,60 @@ export const ShowcaseApp: React.FC = () => {
               </div>
             </div>
           </SpotlightCard>
+        </section>
+
+        <section id="faq" className="mx-auto max-w-6xl px-6 pb-16">
+          <div className="mb-6">
+            <p className="font-mono text-xs uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400">
+              FAQ · Quick Answers
+            </p>
+            <h2 className="text-2xl sm:text-3xl font-semibold text-zinc-950 dark:text-white mt-1">
+              Frequently Asked Questions
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <SpotlightCard className="rounded-2xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#111113] p-5 shadow-sm dark:shadow-none">
+              <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">
+                Is Pearlflow really 100% offline and free?
+              </h3>
+              <p className="mt-2 text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                Yes. Pearlflow runs local ONNX Whisper models directly on your CPU with zero API keys,
+                subscriptions, or cloud audio uploads.
+              </p>
+            </SpotlightCard>
+
+            <SpotlightCard className="rounded-2xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#111113] p-5 shadow-sm dark:shadow-none">
+              <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">
+                How do I dictate into any Windows app with Pearlflow?
+              </h3>
+              <p className="mt-2 text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                Install Pearlflow, choose an offline Whisper model once in Settings, then hold Ctrl+Space
+                (or double-tap to lock hands-free) inside any app. Releasing automatically pastes
+                formatted text.
+              </p>
+            </SpotlightCard>
+
+            <SpotlightCard className="rounded-2xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#111113] p-5 shadow-sm dark:shadow-none">
+              <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">
+                How do I close or hide the Pearlflow floating pill?
+              </h3>
+              <p className="mt-2 text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                Releasing Ctrl+Space or pressing Esc stops or cancels active dictation, and right-clicking
+                the Pearlflow system tray icon lets you toggle the floating pill or quit the app.
+              </p>
+            </SpotlightCard>
+
+            <SpotlightCard className="rounded-2xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#111113] p-5 shadow-sm dark:shadow-none">
+              <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">
+                Which offline Whisper ONNX models are supported?
+              </h3>
+              <p className="mt-2 text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                Pearlflow supports Whisper Tiny (~40 MB), Whisper Base (~75 MB, recommended), and
+                Whisper Small (~245 MB) quantized for fast CPU inference.
+              </p>
+            </SpotlightCard>
+          </div>
         </section>
       </main>
 

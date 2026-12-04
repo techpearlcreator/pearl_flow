@@ -3,24 +3,24 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Pearlflow — Free Offline Voice Dictation App for Windows &amp; Web</title>
+    <title>Pearlflow — Free Offline Voice Dictation App for Windows</title>
     <meta
       name="description"
-      content="Pearlflow is a free, 100% offline desktop voice-to-text dictation app for Windows powered by local ONNX Whisper. Hold Ctrl+Space to dictate and auto-paste formatted text into any app."
+      content="Speak anywhere, type everywhere. Free 100% offline Windows voice-to-text dictation powered by local ONNX Whisper. Hold Ctrl+Space to auto-paste into any app."
     />
     <meta
       name="keywords"
-      content="Pearlflow, pearl flow, offline voice dictation, speech to text Windows, free voice typing app, local Whisper ONNX dictation, desktop dictation software, hold to talk dictation, auto paste voice typing, hands-free dictation studio, voice to text app"
+      content="Pearlflow, Pearlflow app, offline voice dictation, speech to text Windows, free voice typing app, local Whisper ONNX dictation, desktop dictation software, hold to talk dictation, auto paste voice typing, hands-free dictation studio"
     />
     <meta name="author" content="TechPearlCreator" />
-    <meta name="robots" content="index, follow" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
     <link rel="canonical" href="https://techpearlcreator.github.io/pearl_flow/" />
     <meta name="google-site-verification" content="72-p6LhOoXZ5jrNhmLjyVTUnb6P0sHONQUEUCcjjC3A" />
 
-    <meta property="og:title" content="Pearlflow — Speak Anywhere. Type Everywhere." />
+    <meta property="og:title" content="Pearlflow — Free Offline Voice Dictation App for Windows" />
     <meta
       property="og:description"
-      content="Free 100% offline desktop voice dictation with global hotkeys, non-stealing floating pill, active app auto-tone, and instant auto-paste."
+      content="Free 100% offline desktop voice dictation with global Ctrl+Space hotkeys, non-stealing floating pill, active app auto-tone, and instant auto-paste."
     />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Pearlflow" />
@@ -29,6 +29,7 @@
       property="og:image"
       content="https://techpearlcreator.github.io/pearl_flow/pwa-512x512.png"
     />
+    <meta property="og:image:alt" content="Pearlflow — Offline Desktop Voice Dictation Studio" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Pearlflow — Free Offline Desktop Voice Dictation" />
     <meta
@@ -51,24 +52,113 @@
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "SoftwareApplication",
-        "name": "Pearlflow",
-        "applicationCategory": "ProductivityApplication",
-        "operatingSystem": "Windows 10, Windows 11, Web",
-        "softwareVersion": "1.0.0",
-        "url": "https://techpearlcreator.github.io/pearl_flow/",
-        "downloadUrl": "https://github.com/techpearlcreator/pearl_flow/releases/latest/download/Pearlflow-Setup-1.0.0.exe",
-        "description": "Free 100% offline desktop voice dictation studio powered by local ONNX Whisper models, system-wide hotkeys, non-stealing floating bar, and instant auto-paste.",
-        "offers": {
-          "@type": "Offer",
-          "price": "0",
-          "priceCurrency": "USD"
-        }
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "name": "Pearlflow",
+            "alternateName": ["Pearl Flow", "Pearlflow Voice Dictation"],
+            "url": "https://techpearlcreator.github.io/pearl_flow/"
+          },
+          {
+            "@type": "SoftwareApplication",
+            "name": "Pearlflow",
+            "applicationCategory": "ProductivityApplication",
+            "operatingSystem": "Windows 10, Windows 11, Web",
+            "softwareVersion": "1.0.0",
+            "isAccessibleForFree": true,
+            "url": "https://techpearlcreator.github.io/pearl_flow/",
+            "downloadUrl": "https://github.com/techpearlcreator/pearl_flow/releases/latest/download/Pearlflow-Setup-1.0.0.exe",
+            "screenshot": "https://techpearlcreator.github.io/pearl_flow/pwa-512x512.png",
+            "featureList": [
+              "100% offline local ONNX Whisper CPU transcription",
+              "System-wide Ctrl+Space Hold-to-Talk and Double-Tap Hands-Free shortcuts",
+              "Non-stealing transparent floating dictation pill",
+              "Active app context detection and auto-tone formatting",
+              "Instant auto-paste with clipboard restore"
+            ],
+            "author": {
+              "@type": "Person",
+              "name": "TechPearlCreator",
+              "url": "https://github.com/techpearlcreator"
+            },
+            "description": "Free 100% offline desktop voice dictation studio powered by local ONNX Whisper models, system-wide hotkeys, non-stealing floating bar, and instant auto-paste.",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Is Pearlflow really 100% offline and free?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Pearlflow runs local ONNX Whisper models directly on your CPU with zero API keys, subscriptions, or cloud audio uploads."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How do I dictate into any Windows app with Pearlflow?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Install Pearlflow, choose an offline Whisper model once in Settings, then hold Ctrl+Space (or double-tap to lock hands-free) while focused inside any app. Releasing automatically pastes formatted text."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How do I close or hide the Pearlflow floating pill?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Releasing Ctrl+Space or pressing Esc cancels or stops active recording, and right-clicking the Pearlflow system tray icon lets you toggle the floating pill or quit the app."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Which offline Whisper ONNX models are supported?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Pearlflow supports Whisper Tiny (~40 MB), Whisper Base (~75 MB, recommended), and Whisper Small (~245 MB) quantized for fast CPU inference."
+                }
+              }
+            ]
+          }
+        ]
       }
     </script>
   </head>
   <body class="bg-[#FAFAFA] text-zinc-900 dark:bg-[#09090B] dark:text-zinc-100 antialiased selection:bg-zinc-900/15 selection:text-zinc-900 dark:selection:bg-white/20 dark:selection:text-white">
-    <div id="root"></div>
+    <div id="root">
+      <main style="max-width:760px;margin:48px auto;padding:0 24px;font-family:system-ui,sans-serif;line-height:1.6;">
+        <h1>Pearlflow — Free Offline Voice Dictation App for Windows</h1>
+        <p>
+          Speak anywhere, type everywhere. Pearlflow is a free, 100% offline desktop voice-to-text dictation
+          studio powered by local ONNX Whisper CPU models. Hold Ctrl+Space to speak in any app and release
+          to auto-paste formatted text straight into your cursor.
+        </p>
+        <h2>Core Desktop Features</h2>
+        <ul>
+          <li>System-Wide Global Hotkeys (Hold Ctrl+Space, Double-Tap Hands-Free, Esc Cancel)</li>
+          <li>Non-Stealing Floating Pill Overlay above full-screen applications</li>
+          <li>Active App Context &amp; Auto-Tone (Clean, Email, Chat, Code)</li>
+          <li>100% Offline ONNX Whisper Tiny, Base, and Small Models</li>
+        </ul>
+        <h2>Download &amp; Launch</h2>
+        <p>
+          <a href="https://github.com/techpearlcreator/pearl_flow/releases/latest/download/Pearlflow-Setup-1.0.0.exe">Download Windows Installer (.exe)</a>
+          ·
+          <a href="https://github.com/techpearlcreator/pearl_flow/releases/latest/download/Pearlflow-1.0.0.exe">Download Windows Portable (.exe)</a>
+          ·
+          <a href="./studio.html">Open Pearlflow Web Studio</a>
+        </p>
+        <h2>Frequently Asked Questions</h2>
+        <p><strong>Is Pearlflow really 100% offline and free?</strong> Yes, ONNX Whisper runs locally on your CPU with no cloud uploads or subscription.</p>
+        <p><strong>How do I dictate into any app?</strong> Hold Ctrl+Space inside any app and release to auto-paste formatted text.</p>
+        <p><strong>How do I close or hide the floating pill?</strong> Press Esc during dictation or use the Pearlflow system tray menu.</p>
+      </main>
+    </div>
     <script type="module" src="/src/showcase/main.tsx"></script>
   </body>
 </html>
