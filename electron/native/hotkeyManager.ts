@@ -83,7 +83,7 @@ export interface HotkeyActionCallbacks {
 }
 
 export class GlobalHotkeyManager {
-  private hotkeyMode: HotkeyOption = 'ctrl-space';
+  private hotkeyMode: HotkeyOption = 'right-alt';
   private customHotkey: CustomHotkey = {
     code: 'F8',
     alt: false,
@@ -150,6 +150,8 @@ export class GlobalHotkeyManager {
 
   private getPrimaryKeycode(): number | null {
     if (this.hotkeyMode === 'right-alt') return UiohookKey.AltRight;
+    if (this.hotkeyMode === 'ctrl-shift-d') return UiohookKey.D;
+    if (this.hotkeyMode === 'f8') return UiohookKey.F8;
     if (this.hotkeyMode === 'custom') return domCodeToUiohookKey(this.customHotkey.code);
     return UiohookKey.Space;
   }
@@ -159,19 +161,35 @@ export class GlobalHotkeyManager {
       // Never hijack bare Spacebar globally in external apps
       return false;
     }
-    if (this.hotkeyMode === 'ctrl-space') {
+    if (this.hotkeyMode === 'right-alt') {
       return (
-        e.keycode === UiohookKey.Space &&
-        e.ctrlKey &&
+        e.keycode === UiohookKey.AltRight &&
+        !e.shiftKey &&
+        !e.metaKey
+      );
+    }
+    if (this.hotkeyMode === 'ctrl-shift-d') {
+      return (
+        e.keycode === UiohookKey.D &&
+        (e.ctrlKey || e.metaKey) &&
+        e.shiftKey &&
+        !e.altKey
+      );
+    }
+    if (this.hotkeyMode === 'f8') {
+      return (
+        e.keycode === UiohookKey.F8 &&
+        !e.ctrlKey &&
         !e.altKey &&
         !e.shiftKey &&
         !e.metaKey
       );
     }
-    if (this.hotkeyMode === 'right-alt') {
+    if (this.hotkeyMode === 'ctrl-space') {
       return (
-        e.keycode === UiohookKey.AltRight &&
-        !e.ctrlKey &&
+        e.keycode === UiohookKey.Space &&
+        e.ctrlKey &&
+        !e.altKey &&
         !e.shiftKey &&
         !e.metaKey
       );

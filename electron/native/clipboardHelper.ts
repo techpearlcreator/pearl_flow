@@ -26,12 +26,12 @@ export async function withClipboardPaste(
   }
 
   await clipboard.writeText(text);
-  await delay(30);
+  await delay(15);
 
   const injected = await injectShortcut();
 
   // Allow the foreground app time to read the clipboard on Ctrl+V / Cmd+V before restoring
-  await delay(220);
+  await delay(160);
 
   try {
     if (savedItems.length > 0) {

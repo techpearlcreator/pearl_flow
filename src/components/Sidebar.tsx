@@ -5,6 +5,7 @@ import {
   History,
   Keyboard,
   Mic,
+  NotebookPen,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
@@ -20,6 +21,7 @@ import { PearlflowLogo } from './PearlflowLogo';
 interface SidebarProps {
   activeView: ActiveView;
   onSelectView: (view: ActiveView) => void;
+  notesCount: number;
   historyCount: number;
   dictionaryCount: number;
   snippetsCount: number;
@@ -46,8 +48,10 @@ const CAPTURE_LABELS: Record<CaptureMode, string> = {
 };
 
 export function formatHotkeyLabel(mode: HotkeyOption, custom: CustomHotkey): string {
-  if (mode === 'ctrl-space') return 'Ctrl + Space';
   if (mode === 'right-alt') return 'Right Alt';
+  if (mode === 'ctrl-shift-d') return 'Ctrl + Shift + D';
+  if (mode === 'f8') return 'F8';
+  if (mode === 'ctrl-space') return 'Ctrl + Space';
   if (mode === 'space') return 'Space';
   if (mode === 'alt-space') return 'Alt + Space';
   if (mode === 'ctrl-shift-space') return 'Ctrl + Shift + Space';
@@ -57,6 +61,7 @@ export function formatHotkeyLabel(mode: HotkeyOption, custom: CustomHotkey): str
 export const Sidebar: React.FC<SidebarProps> = ({
   activeView,
   onSelectView,
+  notesCount,
   historyCount,
   dictionaryCount,
   snippetsCount,
@@ -75,6 +80,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     count?: number;
   }> = [
     { id: 'dictate', label: 'Dictate', icon: Mic },
+    { id: 'notes', label: 'Note Taker', icon: NotebookPen, count: notesCount },
     { id: 'history', label: 'History', icon: History, count: historyCount },
     { id: 'dictionary', label: 'Dictionary', icon: BookOpen, count: dictionaryCount },
     { id: 'snippets', label: 'Snippets', icon: FileText, count: snippetsCount },

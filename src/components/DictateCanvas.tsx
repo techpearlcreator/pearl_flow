@@ -343,7 +343,7 @@ export const DictateCanvas: React.FC<DictateCanvasProps> = ({
         <textarea
           value={draftText}
           onChange={(e) => onDraftChange(e.target.value)}
-          placeholder="Hold Ctrl + Space to dictate, double-tap to lock hands-free, or click Dictate below. Say &ldquo;comma&rdquo; for commas or &ldquo;next line&rdquo; to move down a line."
+          placeholder="Hold Right Alt to dictate, double-tap to lock hands-free, or click the mic capsule below. Say &ldquo;comma&rdquo; for commas or &ldquo;next line&rdquo; to move down a line."
           aria-label="Dictation transcript editor"
           className={`w-full min-h-[340px] resize-y bg-transparent p-6 text-[15px] leading-relaxed text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none ${
             toneMode === 'code' ? 'font-mono text-sm' : 'font-sans'

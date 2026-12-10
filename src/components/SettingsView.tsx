@@ -282,8 +282,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               }
               className="w-full rounded-lg border border-zinc-200 dark:border-white/10 bg-[#FAFAFA] dark:bg-[#09090B] px-3 py-2 text-sm text-zinc-900 dark:text-white focus:border-zinc-400 dark:focus:border-white/30 focus:outline-none"
             >
-              <option value="ctrl-space">Ctrl + Space (Recommended)</option>
-              <option value="right-alt">Right Alt (Single thumb key)</option>
+              <option value="right-alt">Right Alt (Recommended · Zero Spacebar)</option>
+              <option value="ctrl-shift-d">Ctrl / Cmd + Shift + D</option>
+              <option value="f8">F8 (Single key)</option>
+              <option value="ctrl-space">Ctrl + Space</option>
               <option value="ctrl-shift-space">Ctrl / Cmd + Shift + Space</option>
               <option value="space">
                 {isDesktop ? 'Spacebar (Pearlflow Studio only)' : 'Spacebar (outside text fields)'}
@@ -390,6 +392,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             type="checkbox"
             checked={preferences.removeFillers}
             onChange={(e) => onUpdatePreferences({ removeFillers: e.target.checked })}
+            className="h-4 w-4 accent-zinc-900 dark:accent-zinc-100 rounded"
+          />
+        </label>
+
+        <label className="flex items-center justify-between gap-4 p-5 cursor-pointer">
+          <div>
+            <p className="text-sm font-medium text-zinc-900 dark:text-white">
+              Smart offline self-correction rewrite
+            </p>
+            <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
+              Automatically cleans spoken course corrections (“wait no”, “make that”, “Tuesday, actually Thursday”) and stutters on-device.
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            checked={preferences.smartRewrite}
+            onChange={(e) => onUpdatePreferences({ smartRewrite: e.target.checked })}
             className="h-4 w-4 accent-zinc-900 dark:accent-zinc-100 rounded"
           />
         </label>
@@ -516,7 +535,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 Warm mic pre-roll buffer (Instant voice capture)
               </p>
               <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
-                Keeps a 450 ms AudioWorklet pre-buffer ready in memory so pressing Ctrl+Space starts recording immediately without clipping the start of your speech.
+                Keeps a 350 ms AudioWorklet pre-buffer ready in memory so pressing your dictation shortcut starts recording immediately without clipping the start of your speech.
               </p>
             </div>
             <input

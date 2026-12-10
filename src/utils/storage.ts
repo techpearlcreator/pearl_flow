@@ -1,12 +1,14 @@
 import {
   DictionaryEntry,
   HistoryEntry,
+  NoteEntry,
   StudioPreferences,
   VoiceSnippet,
 } from '../types/dictation';
 
 const KEYS = {
   HISTORY: 'pearlflow_history_v1',
+  NOTES: 'pearlflow_notes_v1',
   DICTIONARY: 'pearlflow_dictionary_v1',
   SNIPPETS: 'pearlflow_snippets_v1',
   PREFERENCES: 'pearlflow_preferences_v1',
@@ -36,7 +38,7 @@ export const DEFAULT_PREFERENCES: StudioPreferences = {
   theme: 'dark',
   language: 'en-US',
   selectedDeviceId: '',
-  hotkeyMode: 'ctrl-space',
+  hotkeyMode: 'right-alt',
   customHotkey: {
     code: 'F8',
     alt: false,
@@ -47,6 +49,7 @@ export const DEFAULT_PREFERENCES: StudioPreferences = {
   },
   captureMode: 'smart',
   removeFillers: true,
+  smartRewrite: true,
   autoCopyOnStop: true,
   autoSaveHistory: true,
   defaultTone: 'clean',
@@ -114,6 +117,15 @@ export function saveHistory(entries: HistoryEntry[]): void {
   safeWrite(KEYS.HISTORY, entries);
 }
 
+export function loadNotes(): NoteEntry[] {
+  const data = safeRead<NoteEntry[]>(KEYS.NOTES, []);
+  return Array.isArray(data) ? data : [];
+}
+
+export function saveNotes(entries: NoteEntry[]): void {
+  safeWrite(KEYS.NOTES, entries);
+}
+
 export function loadDictionary(): DictionaryEntry[] {
   const data = safeRead<DictionaryEntry[]>(KEYS.DICTIONARY, []);
   return Array.isArray(data) ? data : [];
@@ -144,10 +156,10 @@ export function loadPreferences(): StudioPreferences {
   };
 
   try {
-    const migratedFlag = 'pearlflow_hotkey_migrated_v1';
+    const migratedFlag = 'pearlflow_hotkey_migrated_v2';
     if (!localStorage.getItem(migratedFlag)) {
-      if (merged.hotkeyMode === 'alt-space') {
-        merged.hotkeyMode = 'ctrl-space';
+      if (merged.hotkeyMode === 'alt-space' || merged.hotkeyMode === 'ctrl-space') {
+        merged.hotkeyMode = 'right-alt';
         safeWrite(KEYS.PREFERENCES, merged);
       }
       localStorage.setItem(migratedFlag, '1');

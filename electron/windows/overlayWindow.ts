@@ -1,8 +1,8 @@
 import path from 'node:path';
 import { BrowserWindow, screen } from 'electron';
 
-export const OVERLAY_WIDTH = 520;
-export const OVERLAY_HEIGHT = 156;
+export const OVERLAY_WIDTH = 280;
+export const OVERLAY_HEIGHT = 112;
 
 export function createOverlayWindow(options: {
   preloadPath: string;
@@ -12,8 +12,9 @@ export function createOverlayWindow(options: {
   const display = screen.getDisplayNearestPoint(cursorPoint);
   const workArea = display.workArea;
 
+  // Top-Center Dynamic Island position
   const initialX = Math.round(workArea.x + (workArea.width - OVERLAY_WIDTH) / 2);
-  const initialY = Math.round(workArea.y + workArea.height - OVERLAY_HEIGHT - 16);
+  const initialY = Math.round(workArea.y + 8);
 
   const overlay = new BrowserWindow({
     width: OVERLAY_WIDTH,
@@ -49,7 +50,7 @@ export function createOverlayWindow(options: {
     overlay.setAlwaysOnTop(true, 'screen-saver');
   }
 
-  // Click-through on transparent area, while forwarding mousemove to re-enable clicks on the pill
+  // Click-through on transparent area, while forwarding mousemove to re-enable clicks on the 3-icon capsule
   overlay.setIgnoreMouseEvents(true, { forward: true });
 
   const sep = options.rendererUrl.includes('?') ? '&' : '?';
@@ -76,7 +77,7 @@ export function positionOverlayOnActiveDisplay(overlay: BrowserWindow): void {
 
   if (!withinDisplay) {
     const nextX = Math.round(workArea.x + (workArea.width - width) / 2);
-    const nextY = Math.round(workArea.y + workArea.height - height - 16);
+    const nextY = Math.round(workArea.y + 8);
     overlay.setPosition(nextX, nextY, false);
   }
 }

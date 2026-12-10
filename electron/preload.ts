@@ -5,6 +5,7 @@ import type {
   GlobalDictationCommand,
   OverlayState,
   PasteResult,
+  TranscriptionPriority,
   WhisperModelId,
   WhisperStatus,
 } from './shared/types';
@@ -20,11 +21,19 @@ export interface PearlflowDesktopAPI {
   transcribeAudio: (
     samples: Float32Array,
     modelId: WhisperModelId,
-    language: string
+    language: string,
+    priority?: TranscriptionPriority
   ) => Promise<string>;
   pushOverlayState: (state: OverlayState) => void;
   sendOverlayAction: (
-    action: 'toggle-recording' | 'cancel-recording' | 'cycle-tone' | 'open-studio' | 'hide-overlay'
+    action:
+      | 'toggle-recording'
+      | 'cancel-recording'
+      | 'cycle-tone'
+      | 'toggle-note-capture'
+      | 'open-notes'
+      | 'open-studio'
+      | 'hide-overlay'
   ) => void;
   setOverlayIgnoreMouseEvents: (ignore: boolean) => void;
   moveOverlayBy: (dx: number, dy: number) => void;
@@ -44,8 +53,8 @@ const api: PearlflowDesktopAPI = {
     ipcRenderer.invoke('desktop:inject-text', text, autoPaste),
   initWhisperModel: (modelId) => ipcRenderer.invoke('stt:init-model', modelId),
   getWhisperStatus: () => ipcRenderer.invoke('stt:get-status'),
-  transcribeAudio: (samples, modelId, language) =>
-    ipcRenderer.invoke('stt:transcribe', samples, modelId, language),
+  transcribeAudio: (samples, modelId, language, priority = 'final') =>
+    ipcRenderer.invoke('stt:transcribe', samples, modelId, language, priority),
   pushOverlayState: (state) => ipcRenderer.send('overlay:push-state', state),
   sendOverlayAction: (action) => ipcRenderer.send('overlay:action', action),
   setOverlayIgnoreMouseEvents: (ignore) =>

@@ -5,6 +5,7 @@ import {
   app,
   BrowserWindow,
   clipboard,
+  desktopCapturer,
   ipcMain,
   session,
   type Tray,
@@ -20,6 +21,7 @@ import type {
   DesktopPreferencesSync,
   GlobalDictationCommand,
   OverlayState,
+  TranscriptionPriority,
   WhisperModelId,
 } from './shared/types';
 import { WhisperManager } from './stt/whisperManager';
@@ -151,6 +153,23 @@ function setupPermissions(): void {
   session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
     return allowedPermissions.has(permission);
   });
+
+  // Enable system loopback audio capture on Windows for bot-free offline Meeting Note Taker
+  session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
+    try {
+      const sources = await desktopCapturer.getSources({ types: ['screen'] });
+      if (sources.length > 0) {
+        callback({
+          video: sources[0],
+          ...(process.platform === 'win32' ? { audio: 'loopback' } : {}),
+        });
+        return;
+      }
+    } catch {
+      // Ignore if desktop capture isn't permitted
+    }
+    callback(null);
+  });
 }
 
 function setupIpcHandlers(): void {
@@ -216,12 +235,18 @@ function setupIpcHandlers(): void {
 
   ipcMain.handle(
     'stt:transcribe',
-    async (_event, samples: Float32Array, modelId: WhisperModelId, language: string) => {
+    async (
+      _event,
+      samples: Float32Array,
+      modelId: WhisperModelId,
+      language: string,
+      priority: TranscriptionPriority = 'final'
+    ) => {
       if (!whisperManager) {
         throw new Error('Whisper manager is not initialized');
       }
       const audio = samples instanceof Float32Array ? samples : new Float32Array(samples);
-      return whisperManager.transcribe(audio, modelId || activeWhisperModel, language);
+      return whisperManager.transcribe(audio, modelId || activeWhisperModel, language, priority);
     }
   );
 
@@ -248,6 +273,11 @@ function setupIpcHandlers(): void {
   ipcMain.on('overlay:action', async (_event, action: string) => {
     if (action === 'open-studio') {
       showMainStudio();
+      return;
+    }
+    if (action === 'open-notes') {
+      showMainStudio();
+      mainWindow?.webContents.send('overlay:action-forward', action);
       return;
     }
     if (action === 'hide-overlay') {

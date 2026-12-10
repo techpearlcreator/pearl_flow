@@ -31,7 +31,7 @@ const CONTEXT_TARGETS: Array<{
     id: 'clean',
     label: 'Quick Note',
     placeholder:
-      'Hold Ctrl + Space (or double-tap for hands-free) and speak naturally. Drag the Pearlflow bar anywhere on screen using its ⋮⋮ handle...',
+      'Hold Right Alt (or double-tap for hands-free) and speak naturally. Drag the compact 3-icon Pearlflow capsule anywhere on screen...',
     icon: Sparkles,
   },
   {

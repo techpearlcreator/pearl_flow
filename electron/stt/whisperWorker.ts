@@ -1,7 +1,8 @@
+import os from 'node:os';
 import { parentPort } from 'node:worker_threads';
 import { env, pipeline, type AutomaticSpeechRecognitionPipeline } from '@huggingface/transformers';
 import { preprocessAudioForSpeech, WHISPER_SAMPLE_RATE } from './audioPreprocess';
-import type { WhisperModelId, WhisperStatus } from '../shared/types';
+import type { TranscriptionPriority, WhisperModelId, WhisperStatus } from '../shared/types';
 
 interface WorkerRequest {
   id: number;
@@ -10,6 +11,7 @@ interface WorkerRequest {
   cacheDir: string;
   audio?: Float32Array;
   language?: string;
+  priority?: TranscriptionPriority;
 }
 
 interface ProgressPayload {
@@ -31,6 +33,8 @@ const WHISPER_LANG_MAP: Record<string, string> = {
   zh: 'chinese',
 };
 
+const CPU_THREADS = Math.min(8, Math.max(2, Math.floor(os.cpus().length * 0.75)));
+
 let activePipeline: AutomaticSpeechRecognitionPipeline | null = null;
 let loadedModelId: WhisperModelId | null = null;
 let loadingPromise: Promise<AutomaticSpeechRecognitionPipeline> | null = null;
@@ -45,6 +49,38 @@ function cleanWhisperTranscript(raw: string): string {
     .replace(/\((?:silence|music|sighs|laughs|inaudible|background noise)\)/gi, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
+}
+
+async function createQuantizedOrFallbackPipeline(
+  modelId: WhisperModelId,
+  onProgress: (info: ProgressPayload) => void
+): Promise<AutomaticSpeechRecognitionPipeline> {
+  const sessionOptions = {
+    intraOpNumThreads: CPU_THREADS,
+    interOpNumThreads: 1,
+    graphOptimizationLevel: 'all' as const,
+  };
+
+  try {
+    return (await pipeline('automatic-speech-recognition', modelId, {
+      dtype: {
+        encoder_model: 'q8',
+        decoder_model_merged: 'q8',
+      },
+      session_options: sessionOptions,
+      progress_callback: onProgress,
+    })) as AutomaticSpeechRecognitionPipeline;
+  } catch {
+    // Fallback if a specific cached variant only has fp32 encoder
+    return (await pipeline('automatic-speech-recognition', modelId, {
+      dtype: {
+        encoder_model: 'fp32',
+        decoder_model_merged: 'q8',
+      },
+      session_options: sessionOptions,
+      progress_callback: onProgress,
+    })) as AutomaticSpeechRecognitionPipeline;
+  }
 }
 
 async function ensureModel(
@@ -72,48 +108,44 @@ async function ensureModel(
     state: 'downloading',
     modelId,
     progress: 0,
-    message: `Preparing offline Whisper model (${modelId.split('/').pop()})...`,
+    message: `Preparing fast q8 Whisper model (${modelId.split('/').pop()})...`,
     isCached: false,
   });
 
-  loadingPromise = pipeline('automatic-speech-recognition', modelId, {
-    dtype: {
-      encoder_model: 'fp32',
-      decoder_model_merged: 'q8',
-    },
-    progress_callback: (info: ProgressPayload) => {
-      if (
-        info.file &&
-        typeof info.loaded === 'number' &&
-        typeof info.total === 'number' &&
-        info.total > 0
-      ) {
-        fileProgress.set(info.file, { loaded: info.loaded, total: info.total });
-        let totalLoaded = 0;
-        let totalBytes = 0;
-        for (const entry of fileProgress.values()) {
-          totalLoaded += entry.loaded;
-          totalBytes += entry.total;
-        }
-        const pct = totalBytes > 0 ? Math.min(99, Math.round((totalLoaded / totalBytes) * 100)) : 0;
-        postStatus({
-          state: 'downloading',
-          modelId,
-          progress: pct,
-          message: `Downloading offline Whisper (${pct}%)...`,
-          isCached: false,
-        });
-      } else if (info.status === 'ready') {
-        postStatus({
-          state: 'loading',
-          modelId,
-          progress: 99,
-          message: 'Initializing ONNX speech engine...',
-          isCached: true,
-        });
+  const handleProgress = (info: ProgressPayload) => {
+    if (
+      info.file &&
+      typeof info.loaded === 'number' &&
+      typeof info.total === 'number' &&
+      info.total > 0
+    ) {
+      fileProgress.set(info.file, { loaded: info.loaded, total: info.total });
+      let totalLoaded = 0;
+      let totalBytes = 0;
+      for (const entry of fileProgress.values()) {
+        totalLoaded += entry.loaded;
+        totalBytes += entry.total;
       }
-    },
-  }) as Promise<AutomaticSpeechRecognitionPipeline>;
+      const pct = totalBytes > 0 ? Math.min(99, Math.round((totalLoaded / totalBytes) * 100)) : 0;
+      postStatus({
+        state: 'downloading',
+        modelId,
+        progress: pct,
+        message: `Downloading offline Whisper (${pct}%)...`,
+        isCached: false,
+      });
+    } else if (info.status === 'ready') {
+      postStatus({
+        state: 'loading',
+        modelId,
+        progress: 99,
+        message: 'Warming q8 ONNX speech engine...',
+        isCached: true,
+      });
+    }
+  };
+
+  loadingPromise = createQuantizedOrFallbackPipeline(modelId, handleProgress);
 
   try {
     const pipe = await loadingPromise;
@@ -122,7 +154,7 @@ async function ensureModel(
       state: 'ready',
       modelId,
       progress: 100,
-      message: 'Offline Whisper ready',
+      message: 'Offline Whisper ready (q8 fast CPU)',
       isCached: true,
     });
     return pipe;
@@ -152,7 +184,11 @@ parentPort?.on('message', async (req: WorkerRequest) => {
     }
 
     if (req.type === 'transcribe') {
-      const processed = req.audio ? preprocessAudioForSpeech(req.audio) : null;
+      const processed = req.audio
+        ? preprocessAudioForSpeech(req.audio, {
+            trimSilence: req.priority !== 'interim',
+          })
+        : null;
       if (!processed) {
         parentPort?.postMessage({ id: req.id, ok: true, text: '' });
         return;
@@ -166,8 +202,9 @@ parentPort?.on('message', async (req: WorkerRequest) => {
 
       const output = await pipe(processed, {
         ...(isEnglishOnly ? {} : { language: whisperLang, task: 'transcribe' }),
+        num_beams: req.priority === 'interim' ? 1 : req.priority === 'final' ? 3 : 2,
         no_repeat_ngram_size: 3,
-        ...(needsChunking ? { chunk_length_s: 30, stride_length_s: 5 } : {}),
+        ...(needsChunking ? { chunk_length_s: 24, stride_length_s: 4 } : {}),
       });
 
       const rawText = Array.isArray(output)

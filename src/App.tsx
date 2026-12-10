@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Keyboard, Menu, Moon, PictureInPicture2, Sun } from 'lucide-react';
 import { DictateCanvas } from './components/DictateCanvas';
 import { DictionaryView } from './components/DictionaryView';
@@ -6,6 +6,7 @@ import { FloatingCoachTip } from './components/FloatingCoachTip';
 import { FloatingDictationBar } from './components/FloatingDictationBar';
 import { FloatingSandboxView } from './components/FloatingSandboxView';
 import { HistoryView } from './components/HistoryView';
+import { NotesView } from './components/NotesView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { SettingsView } from './components/SettingsView';
@@ -18,23 +19,33 @@ import {
   ActiveView,
   DictionaryEntry,
   HistoryEntry,
+  NoteEntry,
+  NoteSegment,
+  NoteSpeaker,
   StudioPreferences,
   ToneMode,
   VoiceSnippet,
 } from './types/dictation';
 import { countWords, formatDictationText, formatLivePreview } from './utils/formatter';
 import {
+  deriveNoteTitle,
+  formatNoteElapsed,
+  summarizeTranscriptLocally,
+} from './utils/noteSummarizer';
+import {
   buildBackupPayload,
   createId,
   DEFAULT_PREFERENCES,
   loadDictionary,
   loadHistory,
+  loadNotes,
   loadPreferences,
   loadSmartCoach,
   loadSnippets,
   resetSmartCoach,
   saveDictionary,
   saveHistory,
+  saveNotes,
   savePreferences,
   saveSmartCoach,
   saveSnippets,
@@ -47,6 +58,7 @@ import {
 
 const VIEW_TITLES: Record<ActiveView, string> = {
   dictate: 'Dictate Studio',
+  notes: 'Offline Note Taker',
   history: 'Dictation History',
   dictionary: 'Custom Dictionary',
   snippets: 'Voice Snippets',
@@ -56,8 +68,22 @@ const VIEW_TITLES: Record<ActiveView, string> = {
 export default function App() {
   const [preferences, setPreferences] = useState<StudioPreferences>(loadPreferences);
   const [history, setHistory] = useState<HistoryEntry[]>(loadHistory);
+  const [notes, setNotes] = useState<NoteEntry[]>(loadNotes);
   const [dictionary, setDictionary] = useState<DictionaryEntry[]>(loadDictionary);
   const [snippets, setSnippets] = useState<VoiceSnippet[]>(loadSnippets);
+
+  const [isNoteCapture, setIsNoteCapture] = useState(false);
+  const isNoteCaptureRef = useRef(false);
+  const [noteTitleDraft, setNoteTitleDraft] = useState('');
+  const noteTitleDraftRef = useRef('');
+  noteTitleDraftRef.current = noteTitleDraft;
+  const [noteAudioSource, setNoteAudioSource] = useState<'mic' | 'system-mic'>(() =>
+    typeof window !== 'undefined' && window.pearlflowDesktop?.isDesktop ? 'system-mic' : 'mic'
+  );
+  const noteAudioSourceRef = useRef<'mic' | 'system-mic'>('mic');
+  noteAudioSourceRef.current = noteAudioSource;
+  const [liveNoteSegments, setLiveNoteSegments] = useState<NoteSegment[]>([]);
+  const liveNoteSegmentsRef = useRef<NoteSegment[]>([]);
 
   const [activeView, setActiveView] = useState<ActiveView>('dictate');
   const [activeTone, setActiveTone] = useState<ToneMode>(() => loadPreferences().defaultTone);
@@ -133,13 +159,59 @@ export default function App() {
           : activeTone;
 
       const formatted = formatDictationText(rawText, {
-        toneMode: effectiveTone,
+        toneMode: isNoteCaptureRef.current ? 'clean' : effectiveTone,
         removeFillers: preferences.removeFillers,
+        smartRewrite: preferences.smartRewrite,
         dictionary,
         snippets,
       });
 
       if (!formatted) return;
+
+      // Save straight to Offline Note Taker when a Note session finishes
+      if (isNoteCaptureRef.current) {
+        isNoteCaptureRef.current = false;
+        setIsNoteCapture(false);
+        const capturedSegments = liveNoteSegmentsRef.current;
+        liveNoteSegmentsRef.current = [];
+        setLiveNoteSegments([]);
+
+        const segmentsToSave: NoteSegment[] =
+          capturedSegments.length > 0
+            ? capturedSegments
+            : [
+                {
+                  id: createId(),
+                  timeLabel: formatNoteElapsed(0),
+                  text: formatted,
+                  speaker: 'you',
+                },
+              ];
+
+        const noteBodyText =
+          capturedSegments.length > 0
+            ? capturedSegments.map((seg) => seg.text).join(' ').trim()
+            : formatted;
+
+        const newNote: NoteEntry = {
+          id: createId(),
+          title: noteTitleDraftRef.current.trim() || deriveNoteTitle(noteBodyText),
+          createdAt: Date.now(),
+          durationMs,
+          audioSource: noteAudioSourceRef.current,
+          transcript: noteBodyText,
+          segments: segmentsToSave,
+          summary: summarizeTranscriptLocally(noteBodyText),
+        };
+        setNotes((prev) => {
+          const next = [newNote, ...prev];
+          saveNotes(next);
+          return next;
+        });
+        setNoteTitleDraft('');
+        showToast('Note saved with You/Other split');
+        return;
+      }
 
       setLastRawDraft((prev) => (prev ? `${prev} ${rawText}` : rawText));
       setDraftText((prev) => {
@@ -286,10 +358,34 @@ export default function App() {
       preferences.captureMode,
       preferences.language,
       preferences.removeFillers,
+      preferences.smartRewrite,
       showToast,
       smartCoach,
       snippets,
     ]
+  );
+
+  const handleLiveClause = useCallback(
+    (clauseText: string, elapsedMs: number, speaker: NoteSpeaker) => {
+      if (!isNoteCaptureRef.current) return;
+      const formattedClause = formatLivePreview(clauseText, {
+        toneMode: 'clean',
+        removeFillers: preferences.removeFillers,
+        smartRewrite: preferences.smartRewrite,
+        dictionary,
+        snippets,
+      });
+      if (!formattedClause.trim()) return;
+      const seg: NoteSegment = {
+        id: createId(),
+        timeLabel: formatNoteElapsed(elapsedMs),
+        text: formattedClause.trim(),
+        speaker,
+      };
+      liveNoteSegmentsRef.current = [...liveNoteSegmentsRef.current, seg];
+      setLiveNoteSegments(liveNoteSegmentsRef.current);
+    },
+    [dictionary, preferences.removeFillers, preferences.smartRewrite, snippets]
   );
 
   const engine = useDictationEngine({
@@ -302,8 +398,16 @@ export default function App() {
     warmMicEnabled: preferences.warmMicEnabled,
     soundCuesEnabled: preferences.soundCuesEnabled,
     noiseSuppressionMode: preferences.noiseSuppressionMode,
+    onLiveClause: handleLiveClause,
     onSessionComplete: handleSessionComplete,
   });
+
+  useEffect(() => {
+    if (!engine.isRecording && !engine.isProcessing && isNoteCaptureRef.current) {
+      isNoteCaptureRef.current = false;
+      setIsNoteCapture(false);
+    }
+  }, [engine.isProcessing, engine.isRecording]);
 
   // Sync preferences with Electron main process (global hotkey, overlay, Whisper model)
   useEffect(() => {
@@ -375,6 +479,7 @@ export default function App() {
     return formatLivePreview(combinedRaw, {
       toneMode: effectiveOverlayTone,
       removeFillers: preferences.removeFillers,
+      smartRewrite: preferences.smartRewrite,
       dictionary,
       snippets,
     });
@@ -384,8 +489,22 @@ export default function App() {
     engine.interimText,
     engine.sessionRawText,
     preferences.removeFillers,
+    preferences.smartRewrite,
     snippets,
   ]);
+
+  const handleToggleNoteCapture = useCallback(() => {
+    if (isNoteCaptureRef.current && engine.isRecording) {
+      engine.stopRecording();
+      return;
+    }
+    if (engine.isRecording) return;
+    liveNoteSegmentsRef.current = [];
+    setLiveNoteSegments([]);
+    isNoteCaptureRef.current = true;
+    setIsNoteCapture(true);
+    engine.startNoteCapture(noteAudioSourceRef.current === 'system-mic');
+  }, [engine]);
 
   // Push live state to non-stealing Electron overlay window
   useEffect(() => {
@@ -395,6 +514,7 @@ export default function App() {
       isRecording: engine.isRecording,
       isProcessing: engine.isProcessing,
       isHandsFreeLocked: engine.isHandsFreeLocked,
+      isNoteRecording: isNoteCapture && engine.isRecording,
       elapsedMs: engine.elapsedMs,
       waveformBars: engine.waveformBars,
       livePreviewText,
@@ -416,6 +536,7 @@ export default function App() {
     engine.isRecording,
     engine.waveformBars,
     engine.whisperStatus,
+    isNoteCapture,
     livePreviewText,
     preferences.captureMode,
     preferences.customHotkey,
@@ -431,6 +552,10 @@ export default function App() {
     return desktop.onOverlayAction((action) => {
       if (action === 'cancel-recording') {
         engine.cancelRecording();
+      } else if (action === 'toggle-note-capture') {
+        handleToggleNoteCapture();
+      } else if (action === 'open-notes') {
+        setActiveView('notes');
       } else if (action === 'cycle-tone') {
         const order: ToneMode[] = ['clean', 'email', 'chat', 'code'];
         const next = order[(order.indexOf(activeTone) + 1) % order.length];
@@ -448,7 +573,7 @@ export default function App() {
         });
       }
     });
-  }, [activeTone, engine]);
+  }, [activeTone, engine, handleToggleNoteCapture]);
 
   const handleToggleFloatingMode = useCallback(() => {
     setIsFloatingMode((prev) => {
@@ -487,6 +612,7 @@ export default function App() {
       const reformatted = formatDictationText(lastRawDraft, {
         toneMode: tone,
         removeFillers: preferences.removeFillers,
+        smartRewrite: preferences.smartRewrite,
         dictionary,
         snippets,
       });
@@ -500,6 +626,7 @@ export default function App() {
     const reformatted = formatDictationText(source, {
       toneMode: activeTone,
       removeFillers: preferences.removeFillers,
+      smartRewrite: preferences.smartRewrite,
       dictionary,
       snippets,
     });
@@ -682,6 +809,7 @@ export default function App() {
         <Sidebar
           activeView={activeView}
           onSelectView={setActiveView}
+          notesCount={notes.length}
           historyCount={history.length}
           dictionaryCount={dictionary.length}
           snippetsCount={snippets.length}
@@ -826,6 +954,30 @@ export default function App() {
                 />
               )}
 
+              {activeView === 'notes' && (
+                <NotesView
+                  notes={notes}
+                  isDesktop={engine.isDesktop}
+                  isNoteRecording={isNoteCapture && engine.isRecording}
+                  isProcessing={engine.isProcessing}
+                  elapsedMs={engine.elapsedMs}
+                  liveSegments={liveNoteSegments}
+                  liveSessionRawText={engine.sessionRawText}
+                  noteTitleDraft={noteTitleDraft}
+                  audioSource={noteAudioSource}
+                  onChangeTitleDraft={setNoteTitleDraft}
+                  onChangeAudioSource={setNoteAudioSource}
+                  onStartNoteCapture={handleToggleNoteCapture}
+                  onStopNoteCapture={handleToggleNoteCapture}
+                  onDeleteNote={(id) => {
+                    const next = notes.filter((n) => n.id !== id);
+                    setNotes(next);
+                    saveNotes(next);
+                  }}
+                  onCopyText={copyToClipboard}
+                />
+              )}
+
               {activeView === 'history' && (
                 <HistoryView
                   entries={history}
@@ -901,6 +1053,7 @@ export default function App() {
       {(!engine.isDesktop || !preferences.showOverlayAlways) && (
         <FloatingDictationBar
           isRecording={engine.isRecording}
+          isNoteRecording={isNoteCapture && engine.isRecording}
           isHandsFreeLocked={engine.isHandsFreeLocked}
           elapsedMs={engine.elapsedMs}
           waveformBars={engine.waveformBars}
@@ -914,10 +1067,11 @@ export default function App() {
           copied={copied}
           isFloatingMode={isFloatingMode}
           onToggleRecording={engine.toggleRecording}
+          onToggleNoteCapture={handleToggleNoteCapture}
+          onOpenNotes={() => setActiveView('notes')}
           onCancelRecording={engine.cancelRecording}
           onToneChange={handleToneChange}
           onCopyDraft={() => copyToClipboard(draftText)}
-          onToggleFloatingMode={handleToggleFloatingMode}
           onPiPBlocked={handlePiPBlocked}
           onCustomPositionChange={setHasCustomBarPos}
         />

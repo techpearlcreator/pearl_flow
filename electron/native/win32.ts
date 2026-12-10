@@ -196,9 +196,9 @@ export async function pasteTextWin32(
     VK_LWIN,
     VK_RWIN,
   ];
-  for (let i = 0; i < 8; i += 1) {
+  for (let i = 0; i < 6; i += 1) {
     if (!modifierVks.some((vk) => isKeyDown(win32, vk))) break;
-    await delay(18);
+    await delay(12);
   }
 
   // Ensure the target window still has focus if we captured its handle
@@ -206,7 +206,7 @@ export async function pasteTextWin32(
     const current = win32.GetForegroundWindow();
     if (current !== targetHwnd) {
       win32.SetForegroundWindow(targetHwnd);
-      await delay(35);
+      await delay(20);
     }
   }
 

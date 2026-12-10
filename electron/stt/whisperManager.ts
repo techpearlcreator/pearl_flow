@@ -1,9 +1,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
-import type { WhisperModelId, WhisperStatus } from '../shared/types';
+import type { TranscriptionPriority, WhisperModelId, WhisperStatus } from '../shared/types';
 
-interface PendingCall {
+interface QueuedTask {
+  id: number;
+  priority: TranscriptionPriority;
+  modelId: WhisperModelId;
+  language: string;
+  audio: Float32Array;
+  resolve: (value: string) => void;
+  reject: (reason?: unknown) => void;
+}
+
+interface ActiveCall {
+  id: number;
+  priority: TranscriptionPriority;
   resolve: (value: string) => void;
   reject: (reason?: unknown) => void;
 }
@@ -11,7 +23,10 @@ interface PendingCall {
 export class WhisperManager {
   private worker: Worker | null = null;
   private nextId = 1;
-  private pending = new Map<number, PendingCall>();
+  private activeCall: ActiveCall | null = null;
+  private queuedTasks: QueuedTask[] = [];
+  private initPending = new Map<number, { resolve: () => void; reject: (err: unknown) => void }>();
+
   private readonly workerPath: string;
   private readonly cacheDir: string;
   private status: WhisperStatus;
@@ -50,6 +65,36 @@ export class WhisperManager {
     return this.status;
   }
 
+  private pumpQueue(): void {
+    if (this.activeCall || this.queuedTasks.length === 0) return;
+
+    const next = this.queuedTasks.shift();
+    if (!next) return;
+
+    const worker = this.ensureWorker();
+    this.activeCall = {
+      id: next.id,
+      priority: next.priority,
+      resolve: next.resolve,
+      reject: next.reject,
+    };
+
+    // Copy into an isolated ArrayBuffer before zero-copy transfer to worker thread
+    const transferable = new Float32Array(next.audio);
+    worker.postMessage(
+      {
+        id: next.id,
+        type: 'transcribe',
+        modelId: next.modelId,
+        cacheDir: this.cacheDir,
+        audio: transferable,
+        language: next.language,
+        priority: next.priority,
+      },
+      [transferable.buffer]
+    );
+  }
+
   private ensureWorker(): Worker {
     if (this.worker) return this.worker;
 
@@ -66,13 +111,20 @@ export class WhisperManager {
         }
 
         if (typeof msg.id === 'number') {
-          const call = this.pending.get(msg.id);
-          if (!call) return;
-          this.pending.delete(msg.id);
-          if (msg.ok) {
-            call.resolve(msg.text ?? '');
-          } else {
-            call.reject(new Error(msg.error || 'Whisper worker failed'));
+          const initCall = this.initPending.get(msg.id);
+          if (initCall) {
+            this.initPending.delete(msg.id);
+            if (msg.ok) initCall.resolve();
+            else initCall.reject(new Error(msg.error || 'Whisper init failed'));
+            return;
+          }
+
+          if (this.activeCall && this.activeCall.id === msg.id) {
+            const done = this.activeCall;
+            this.activeCall = null;
+            if (msg.ok) done.resolve(msg.text ?? '');
+            else done.reject(new Error(msg.error || 'Whisper worker failed'));
+            this.pumpQueue();
           }
         }
       }
@@ -88,15 +140,24 @@ export class WhisperManager {
       };
       this.status = errStatus;
       this.onStatusChange(errStatus);
-      for (const call of this.pending.values()) {
+      for (const call of this.initPending.values()) {
         call.reject(err);
       }
-      this.pending.clear();
+      this.initPending.clear();
+      if (this.activeCall) {
+        this.activeCall.reject(err);
+        this.activeCall = null;
+      }
+      for (const task of this.queuedTasks) {
+        task.reject(err);
+      }
+      this.queuedTasks = [];
       this.worker = null;
     });
 
     worker.on('exit', () => {
       this.worker = null;
+      this.activeCall = null;
     });
 
     this.worker = worker;
@@ -106,8 +167,8 @@ export class WhisperManager {
   public async initModel(modelId: WhisperModelId): Promise<WhisperStatus> {
     const id = this.nextId++;
     const worker = this.ensureWorker();
-    await new Promise<string>((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+    await new Promise<void>((resolve, reject) => {
+      this.initPending.set(id, { resolve, reject });
       worker.postMessage({
         id,
         type: 'init',
@@ -121,20 +182,45 @@ export class WhisperManager {
   public async transcribe(
     audio: Float32Array,
     modelId: WhisperModelId,
-    language: string
+    language: string,
+    priority: TranscriptionPriority = 'final'
   ): Promise<string> {
-    const id = this.nextId++;
-    const worker = this.ensureWorker();
-    return new Promise<string>((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      worker.postMessage({
-        id,
-        type: 'transcribe',
-        modelId,
-        cacheDir: this.cacheDir,
-        audio,
-        language,
+    // Never pile up stale interim preview calls behind any active or queued job
+    if (priority === 'interim' && (this.activeCall !== null || this.queuedTasks.length > 0)) {
+      return '';
+    }
+
+    // Drop any queued interim tasks immediately when a real chunk or final job arrives
+    if (priority !== 'interim' && this.queuedTasks.length > 0) {
+      const dropped: QueuedTask[] = [];
+      this.queuedTasks = this.queuedTasks.filter((t) => {
+        if (t.priority === 'interim') {
+          dropped.push(t);
+          return false;
+        }
+        return true;
       });
+      for (const d of dropped) {
+        d.resolve('');
+      }
+    }
+
+    const id = this.nextId++;
+    return new Promise<string>((resolve, reject) => {
+      const task: QueuedTask = {
+        id,
+        priority,
+        modelId,
+        language,
+        audio,
+        resolve,
+        reject,
+      };
+
+      // Final goes right behind any earlier chunks so multi-clause order stays intact
+      this.queuedTasks.push(task);
+
+      this.pumpQueue();
     });
   }
 
@@ -143,6 +229,8 @@ export class WhisperManager {
       this.worker.terminate().catch(() => undefined);
       this.worker = null;
     }
-    this.pending.clear();
+    this.initPending.clear();
+    this.activeCall = null;
+    this.queuedTasks = [];
   }
 }

@@ -22,8 +22,10 @@ export const DictionaryView: React.FC<DictionaryViewProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!spokenTerm.trim() || !replacement.trim()) return;
-    onAddEntry(spokenTerm.trim(), replacement.trim());
+    const target = replacement.trim();
+    if (!target) return;
+    const trigger = spokenTerm.trim() || target;
+    onAddEntry(trigger, target);
     setSpokenTerm('');
     setReplacement('');
   };
@@ -33,7 +35,7 @@ export const DictionaryView: React.FC<DictionaryViewProps> = ({
       <div className="space-y-1">
         <h2 className="text-lg font-semibold text-zinc-900 dark:text-white">Custom Dictionary</h2>
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          Correct misheard product names, acronyms, or technical terms automatically during and after every dictation.
+          Correct misheard brand names, domains, or technical terms automatically using exact + phonetic matching.
         </p>
       </div>
 
@@ -43,14 +45,14 @@ export const DictionaryView: React.FC<DictionaryViewProps> = ({
       >
         <div>
           <label htmlFor="dict-spoken" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
-            When Speech Recognizes
+            When Speech Recognizes (optional)
           </label>
           <input
             id="dict-spoken"
             type="text"
             value={spokenTerm}
             onChange={(e) => setSpokenTerm(e.target.value)}
-            placeholder="e.g. postgress"
+            placeholder="Optional — auto-matches similar sounds"
             className="w-full rounded-lg border border-zinc-200 dark:border-white/10 bg-[#FAFAFA] dark:bg-[#09090B] px-3 py-2 text-sm text-zinc-900 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:border-zinc-400 dark:focus:border-white/30 focus:outline-none"
           />
         </div>
@@ -63,14 +65,14 @@ export const DictionaryView: React.FC<DictionaryViewProps> = ({
             type="text"
             value={replacement}
             onChange={(e) => setReplacement(e.target.value)}
-            placeholder="e.g. PostgreSQL"
+            placeholder="e.g. shunmugasteel or PostgreSQL"
             className="w-full rounded-lg border border-zinc-200 dark:border-white/10 bg-[#FAFAFA] dark:bg-[#09090B] px-3 py-2 text-sm text-zinc-900 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:border-zinc-400 dark:focus:border-white/30 focus:outline-none"
           />
         </div>
         <div className="flex items-end">
           <button
             type="submit"
-            disabled={!spokenTerm.trim() || !replacement.trim()}
+            disabled={!replacement.trim()}
             className="w-full md:w-auto inline-flex items-center justify-center gap-1.5 rounded-lg bg-zinc-900 dark:bg-zinc-100 px-4 py-2 text-sm font-semibold text-white dark:text-zinc-950 transition-colors hover:bg-zinc-800 dark:hover:bg-white disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap shrink-0"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />

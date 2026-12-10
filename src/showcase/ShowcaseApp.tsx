@@ -29,7 +29,7 @@ import {
   Volume2,
   Zap,
 } from 'lucide-react';
-import { PearlflowLogo } from '../components/PearlflowLogo';
+import { PearlflowLogo, PearlflowMark } from '../components/PearlflowLogo';
 import { DictionaryEntry, ToneMode } from '../types/dictation';
 import { formatDictationText } from '../utils/formatter';
 import { playDictationStartCue, playDictationStopCue } from '../utils/soundCues';
@@ -115,9 +115,9 @@ const OS_PILLARS = [
     num: '02',
     icon: Layers,
     title: 'Non-Stealing Floating Pill',
-    detail: 'focusable: false · showInactive() · Click-through',
+    detail: 'focusable: false · 3-Icon Mini Capsule · Click-through',
     description:
-      'Floats above full-screen apps with transparent click-through edges so your cursor stays blinking inside your active text box.',
+      'A tiny 3-icon floating capsule (~112 px wide) sits above full-screen apps with transparent click-through edges so your cursor stays blinking inside your active text box.',
   },
   {
     num: '03',
@@ -184,16 +184,16 @@ const DOWNLOAD_FILES: Record<
 > = {
   installer: {
     label: 'Windows Installer',
-    fileName: 'Pearlflow Setup 1.0.0.exe',
-    releaseAsset: 'Pearlflow-Setup-1.0.0.exe',
+    fileName: 'Pearlflow Setup 1.1.0.exe',
+    releaseAsset: 'Pearlflow-Setup-1.1.0.exe',
     size: '~241 MB',
     note: 'Standard NSIS installer with Start Menu & Desktop shortcuts (Windows 10/11 x64).',
   },
   portable: {
     label: 'Windows Portable',
-    fileName: 'Pearlflow 1.0.0.exe',
-    releaseAsset: 'Pearlflow-1.0.0.exe',
-    size: '~932 MB',
+    fileName: 'Pearlflow 1.1.0.exe',
+    releaseAsset: 'Pearlflow-1.1.0.exe',
+    size: '~202 MB',
     note: 'Single standalone executable — launch directly from any folder or USB drive.',
   },
 };
@@ -553,36 +553,7 @@ export const ShowcaseApp: React.FC = () => {
               transition={{ type: 'spring', stiffness: 420, damping: 28 }}
               className="group absolute top-0 left-6 z-50 flex h-[112px] w-[112px] sm:h-[132px] sm:w-[132px] flex-col items-center justify-center gap-2 rounded-t-none rounded-b-2xl border border-t-0 border-zinc-200/90 border-b-2 border-b-emerald-500/75 dark:border-white/15 dark:border-b dark:border-b-white/15 bg-white dark:bg-[#141417] p-3 shadow-[0_14px_34px_-10px_rgba(9,9,11,0.18)] dark:shadow-2xl dark:shadow-black/70 hover:border-emerald-500/50 dark:hover:border-white/30 focus-visible:outline-none"
             >
-              <svg
-                viewBox="0 0 64 64"
-                fill="none"
-                aria-hidden="true"
-                className="h-12 w-12 sm:h-14 sm:w-14 rounded-xl shrink-0 shadow-sm"
-              >
-                <defs>
-                  <radialGradient id="showcaseOrbLarge" cx="38%" cy="32%" r="65%">
-                    <stop offset="0%" stopColor="#FFFFFF" />
-                    <stop offset="55%" stopColor="#E4E4E7" />
-                    <stop offset="100%" stopColor="#A1A1AA" />
-                  </radialGradient>
-                </defs>
-                <rect width="64" height="64" rx="15" fill="#111113" />
-                <rect
-                  x="1"
-                  y="1"
-                  width="62"
-                  height="62"
-                  rx="14"
-                  stroke="rgba(255,255,255,0.16)"
-                  strokeWidth="1.5"
-                />
-                <rect x="12" y="27" width="3.5" height="10" rx="1.75" fill="#71717A" />
-                <rect x="18.5" y="20" width="3.5" height="24" rx="1.75" fill="#D4D4D8" />
-                <circle cx="32" cy="32" r="8" fill="url(#showcaseOrbLarge)" />
-                <circle cx="32" cy="32" r="11.5" stroke="rgba(255,255,255,0.22)" strokeWidth="1" />
-                <rect x="42" y="20" width="3.5" height="24" rx="1.75" fill="#D4D4D8" />
-                <rect x="48.5" y="27" width="3.5" height="10" rx="1.75" fill="#71717A" />
-              </svg>
+              <PearlflowMark className="h-12 w-12 sm:h-14 sm:w-14 rounded-xl shadow-sm" />
               <AnimatedPearlflowName
                 replayKey={logoReplayKey}
                 className="text-sm sm:text-base leading-none"
@@ -666,7 +637,7 @@ export const ShowcaseApp: React.FC = () => {
             >
               <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/25 dark:border-white/15 bg-emerald-50/95 dark:bg-[#111113]/85 px-3.5 py-1 text-xs font-mono text-emerald-800 dark:text-zinc-300 backdrop-blur-md shadow-xs">
                 <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>v1.0.0 Desktop · Free &amp; 100% Offline · Windows &amp; macOS</span>
+                <span>v1.1.0 Desktop · Top-Center 3-Icon Capsule · Bot-Free Note Taker</span>
               </div>
 
               <h1 className="font-display text-4xl font-semibold tracking-tight text-zinc-950 dark:text-white sm:text-6xl lg:text-[4.25rem] leading-[1.05]">
@@ -681,7 +652,7 @@ export const ShowcaseApp: React.FC = () => {
                 Pearlflow brings fast, system-wide desktop voice dictation with zero subscription.
                 Hold{' '}
                 <kbd className="rounded border border-zinc-300 dark:border-white/20 bg-white dark:bg-[#18181B] px-1.5 py-0.5 font-mono text-xs text-zinc-900 dark:text-zinc-100 shadow-xs">
-                  Ctrl + Space
+                  Right Alt
                 </kbd>{' '}
                 in Antigravity, Gmail, Slack, or Terminal—speak naturally, and release to paste
                 formatted text straight into your cursor.
@@ -1037,7 +1008,7 @@ export const ShowcaseApp: React.FC = () => {
 
                         <div className="hidden sm:flex items-center gap-1.5 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
                           <kbd className="rounded border border-zinc-300 dark:border-white/15 bg-[#FAFAFA] dark:bg-[#09090B] px-1.5 py-0.5 text-zinc-800 dark:text-zinc-200">
-                            Ctrl + Space
+                            Right Alt
                           </kbd>
                         </div>
                       </div>
@@ -1048,7 +1019,7 @@ export const ShowcaseApp: React.FC = () => {
                 {/* Live 3-Step OS Pipeline Status */}
                 <div className="grid grid-cols-3 gap-2 text-[11px] font-mono">
                   {[
-                    { id: 'listening', label: '1. Hook + 450ms Audio' },
+                    { id: 'listening', label: '1. Hook + 350ms Audio' },
                     { id: 'context', label: `2. Context (${activeApp.name})` },
                     { id: 'pasted', label: '3. Ctrl+V + Restore' },
                   ].map((step) => {
@@ -1268,7 +1239,7 @@ export const ShowcaseApp: React.FC = () => {
                 </div>
                 <div>
                   <span className="font-mono text-zinc-900 dark:text-zinc-100 font-semibold">
-                    03. Hold Ctrl + Space
+                    03. Hold Right Alt
                   </span>
                   <p className="mt-1">
                     Dictate inside Antigravity, Gmail, Slack, or Notepad and release to paste automatically.
@@ -1305,8 +1276,8 @@ export const ShowcaseApp: React.FC = () => {
                 How do I dictate into any Windows app with Pearlflow?
               </h3>
               <p className="mt-2 text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
-                Install Pearlflow, choose an offline Whisper model once in Settings, then hold Ctrl+Space
-                (or double-tap to lock hands-free) inside any app. Releasing automatically pastes
+                Install Pearlflow, choose an offline Whisper model once in Settings, then hold Right Alt
+                (or Ctrl+Shift+D / F8) inside any app. Releasing automatically pastes
                 formatted text.
               </p>
             </SpotlightCard>
@@ -1316,8 +1287,8 @@ export const ShowcaseApp: React.FC = () => {
                 How do I close or hide the Pearlflow floating pill?
               </h3>
               <p className="mt-2 text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
-                Releasing Ctrl+Space or pressing Esc stops or cancels active dictation, and right-clicking
-                the Pearlflow system tray icon lets you toggle the floating pill or quit the app.
+                Releasing Right Alt, right-clicking the 3-icon capsule, or pressing Esc stops or hides active dictation, and right-clicking
+                the Pearlflow system tray icon lets you toggle the mini capsule or quit the app.
               </p>
             </SpotlightCard>
 

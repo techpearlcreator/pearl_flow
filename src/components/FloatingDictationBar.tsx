@@ -1,12 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AppWindow,
+  AudioLines,
   Check,
   Copy,
-  GripVertical,
-  Maximize2,
   Mic,
-  Minimize2,
+  NotebookPen,
   PictureInPicture2,
   RotateCcw,
   Square,
@@ -32,9 +30,17 @@ const TONE_LABELS: Record<ToneMode, string> = {
   chat: 'Chat',
   code: 'Code',
 };
+const TONE_DOT_COLORS: Record<ToneMode, string> = {
+  clean: 'bg-zinc-400',
+  email: 'bg-sky-400',
+  chat: 'bg-emerald-400',
+  code: 'bg-amber-400',
+};
+const MINI_WAVE_INDICES = [3, 8, 12, 16, 20];
 
 interface FloatingDictationBarProps {
   isRecording: boolean;
+  isNoteRecording: boolean;
   isHandsFreeLocked: boolean;
   elapsedMs: number;
   waveformBars: number[];
@@ -48,10 +54,11 @@ interface FloatingDictationBarProps {
   copied: boolean;
   isFloatingMode: boolean;
   onToggleRecording: () => void;
+  onToggleNoteCapture: () => void;
+  onOpenNotes: () => void;
   onCancelRecording: () => void;
   onToneChange: (tone: ToneMode) => void;
   onCopyDraft: () => void;
-  onToggleFloatingMode: () => void;
   onPiPBlocked: () => void;
   onCustomPositionChange?: (hasCustomPosition: boolean) => void;
 }
@@ -80,7 +87,7 @@ function loadSavedPosition(): BarPosition | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<BarPosition>;
     if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
-      return clampPosition(parsed.x, parsed.y, 560, 72);
+      return clampPosition(parsed.x, parsed.y, 180, 56);
     }
     return null;
   } catch {
@@ -90,6 +97,7 @@ function loadSavedPosition(): BarPosition | null {
 
 export const FloatingDictationBar: React.FC<FloatingDictationBarProps> = ({
   isRecording,
+  isNoteRecording,
   isHandsFreeLocked,
   elapsedMs,
   waveformBars,
@@ -103,10 +111,11 @@ export const FloatingDictationBar: React.FC<FloatingDictationBarProps> = ({
   copied,
   isFloatingMode,
   onToggleRecording,
+  onToggleNoteCapture,
+  onOpenNotes,
   onCancelRecording,
   onToneChange,
   onCopyDraft,
-  onToggleFloatingMode,
   onPiPBlocked,
   onCustomPositionChange,
 }) => {
@@ -115,19 +124,23 @@ export const FloatingDictationBar: React.FC<FloatingDictationBarProps> = ({
   const [isDragging, setIsDragging] = useState(false);
 
   const barWrapperRef = useRef<HTMLDivElement | null>(null);
-  const dragOffsetRef = useRef<{ dx: number; dy: number; width: number; height: number } | null>(
-    null
-  );
+  const dragMetaRef = useRef<{
+    startX: number;
+    startY: number;
+    dx: number;
+    dy: number;
+    width: number;
+    height: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
+
   const pipBtnRef = useRef<HTMLButtonElement | null>(null);
-  const pipCopyBtnRef = useRef<HTMLButtonElement | null>(null);
   const pipToneBtnRef = useRef<HTMLButtonElement | null>(null);
   const pipWaveRefs = useRef<HTMLSpanElement[]>([]);
 
   const toggleRecordingRef = useRef(onToggleRecording);
   toggleRecordingRef.current = onToggleRecording;
-
-  const copyDraftRef = useRef(onCopyDraft);
-  copyDraftRef.current = onCopyDraft;
 
   const toneCycleRef = useRef<() => void>(() => {});
   toneCycleRef.current = () => {
@@ -140,73 +153,85 @@ export const FloatingDictationBar: React.FC<FloatingDictationBarProps> = ({
     onCustomPositionChange?.(position !== null);
   }, [onCustomPositionChange, position]);
 
-  // Re-clamp dragged bar if viewport resizes
   useEffect(() => {
     if (!position) return;
     const handleResize = () => {
       const rect = barWrapperRef.current?.getBoundingClientRect();
-      const width = rect?.width ?? 560;
-      const height = rect?.height ?? 68;
+      const width = rect?.width ?? 180;
+      const height = rect?.height ?? 56;
       setPosition((prev) => (prev ? clampPosition(prev.x, prev.y, width, height) : null));
     };
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, [position]);
 
-  // Pointer drag lifecycle
-  useEffect(() => {
-    if (!isDragging) return;
+  const handleCapsulePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    const rect = barWrapperRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    suppressClickRef.current = false;
+    dragMetaRef.current = {
+      startX: event.clientX,
+      startY: event.clientY,
+      dx: event.clientX - rect.left,
+      dy: event.clientY - rect.top,
+      width: rect.width,
+      height: rect.height,
+      moved: false,
+    };
 
-    const handlePointerMove = (event: PointerEvent) => {
-      const offset = dragOffsetRef.current;
-      if (!offset) return;
-      const next = clampPosition(
-        event.clientX - offset.dx,
-        event.clientY - offset.dy,
-        offset.width,
-        offset.height
-      );
-      setPosition(next);
+    const handlePointerMove = (e: PointerEvent) => {
+      const meta = dragMetaRef.current;
+      if (!meta) return;
+      const dist = Math.abs(e.clientX - meta.startX) + Math.abs(e.clientY - meta.startY);
+      if (!meta.moved && dist >= 5) {
+        meta.moved = true;
+        suppressClickRef.current = true;
+        setIsDragging(true);
+      }
+      if (meta.moved) {
+        const next = clampPosition(
+          e.clientX - meta.dx,
+          e.clientY - meta.dy,
+          meta.width,
+          meta.height
+        );
+        setPosition(next);
+      }
     };
 
     const handlePointerUp = () => {
+      const moved = dragMetaRef.current?.moved ?? false;
+      dragMetaRef.current = null;
       setIsDragging(false);
-      dragOffsetRef.current = null;
-      setPosition((current) => {
-        if (current) {
-          try {
-            localStorage.setItem(BAR_POS_STORAGE_KEY, JSON.stringify(current));
-          } catch {
-            // Ignore storage quota issues
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
+      if (moved) {
+        setPosition((current) => {
+          if (current) {
+            try {
+              localStorage.setItem(BAR_POS_STORAGE_KEY, JSON.stringify(current));
+            } catch {
+              // Ignore storage quota issues
+            }
           }
-        }
-        return current;
-      });
+          return current;
+        });
+      }
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 60);
     };
 
     window.addEventListener('pointermove', handlePointerMove);
     window.addEventListener('pointerup', handlePointerUp);
     window.addEventListener('pointercancel', handlePointerUp);
+  };
 
-    return () => {
-      window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerup', handlePointerUp);
-      window.removeEventListener('pointercancel', handlePointerUp);
-    };
-  }, [isDragging]);
-
-  const handleDragStart = (event: React.PointerEvent<HTMLButtonElement>) => {
-    const rect = barWrapperRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    event.preventDefault();
-    dragOffsetRef.current = {
-      dx: event.clientX - rect.left,
-      dy: event.clientY - rect.top,
-      width: rect.width,
-      height: rect.height,
-    };
-    setPosition(clampPosition(rect.left, rect.top, rect.width, rect.height));
-    setIsDragging(true);
+  const guardAction = (fn: () => void) => {
+    if (suppressClickRef.current) return;
+    fn();
   };
 
   const handleResetPosition = useCallback(() => {
@@ -224,17 +249,17 @@ export const FloatingDictationBar: React.FC<FloatingDictationBarProps> = ({
     onToneChange(next);
   };
 
-  // Sync live state & waveform bars to Document PiP window when open
   useEffect(() => {
     if (!pipWindow || pipWindow.closed) return;
     const isDark = theme === 'dark';
-    pipWindow.document.body.style.background = isDark ? '#09090B' : '#FAFAFA';
+    pipWindow.document.body.style.background = isDark ? '#111113' : '#FAFAFA';
     pipWindow.document.body.style.color = isDark ? '#FAFAFA' : '#18181B';
 
     if (pipBtnRef.current) {
-      pipBtnRef.current.textContent = isRecording ? 'Stop' : 'Dictate';
+      pipBtnRef.current.textContent = isRecording ? '■' : '●';
+      pipBtnRef.current.title = isRecording ? 'Stop dictation' : 'Start dictation';
       pipBtnRef.current.style.background = isRecording
-        ? '#DC2626'
+        ? '#EF4444'
         : isDark
         ? '#F4F4F5'
         : '#18181B';
@@ -246,7 +271,8 @@ export const FloatingDictationBar: React.FC<FloatingDictationBarProps> = ({
     }
 
     if (pipToneBtnRef.current) {
-      pipToneBtnRef.current.textContent = TONE_LABELS[activeTone];
+      pipToneBtnRef.current.textContent = TONE_LABELS[activeTone][0];
+      pipToneBtnRef.current.title = `Tone: ${TONE_LABELS[activeTone]}`;
       pipToneBtnRef.current.style.background = isDark ? '#18181B' : '#FFFFFF';
       pipToneBtnRef.current.style.color = isDark ? '#E4E4E7' : '#27272A';
       pipToneBtnRef.current.style.borderColor = isDark
@@ -254,62 +280,18 @@ export const FloatingDictationBar: React.FC<FloatingDictationBarProps> = ({
         : '#E4E4E7';
     }
 
-    if (pipCopyBtnRef.current) {
-      const hasText = Boolean(draftText.trim());
-      pipCopyBtnRef.current.disabled = !hasText;
-      pipCopyBtnRef.current.textContent = copied ? 'Copied' : 'Copy';
-      pipCopyBtnRef.current.style.opacity = hasText ? '1' : '0.45';
-      pipCopyBtnRef.current.style.background = isDark ? '#18181B' : '#FFFFFF';
-      pipCopyBtnRef.current.style.color = copied
-        ? isDark
-          ? '#34D399'
-          : '#059669'
-        : isDark
-        ? '#E4E4E7'
-        : '#27272A';
-      pipCopyBtnRef.current.style.borderColor = isDark
-        ? 'rgba(255,255,255,0.14)'
-        : '#E4E4E7';
-    }
-
-    const statusEl = pipWindow.document.getElementById('pearlflow-pip-status');
-    if (statusEl) {
-      statusEl.style.color = isRecording
-        ? isDark
-          ? '#34D399'
-          : '#059669'
-        : isDark
-        ? '#A1A1AA'
-        : '#52525B';
-      statusEl.textContent = isRecording
-        ? `${isHandsFreeLocked ? 'Hands-Free' : 'Listening'} · ${formatClock(elapsedMs)}`
-        : 'Ready';
-    }
-
-    const sampledIndices = [2, 5, 8, 11, 13, 16, 19, 21];
+    const sampledIndices = [3, 8, 12, 16, 20];
     pipWaveRefs.current.forEach((barEl, i) => {
       if (!barEl) return;
-      const level = waveformBars[sampledIndices[i]] ?? 0.14;
-      barEl.style.transform = `scaleY(${isRecording ? level : 0.16})`;
+      const level = waveformBars[sampledIndices[i]] ?? 0.2;
+      barEl.style.transform = `scaleY(${isRecording ? Math.max(0.22, level) : 0.22})`;
       barEl.style.background = isRecording
-        ? isDark
-          ? '#F4F4F5'
-          : '#18181B'
+        ? '#10B981'
         : isDark
         ? '#3F3F46'
         : '#D4D4D8';
     });
-  }, [
-    activeTone,
-    copied,
-    draftText,
-    elapsedMs,
-    isHandsFreeLocked,
-    isRecording,
-    pipWindow,
-    theme,
-    waveformBars,
-  ]);
+  }, [activeTone, isRecording, pipWindow, theme, waveformBars]);
 
   useEffect(() => {
     return () => {
@@ -335,118 +317,68 @@ export const FloatingDictationBar: React.FC<FloatingDictationBarProps> = ({
     }
 
     try {
-      const win = await api.requestWindow({ width: 410, height: 88 });
+      const win = await api.requestWindow({ width: 170, height: 52 });
       const isDark = theme === 'dark';
-      win.document.title = 'Pearlflow Floating Bar';
+      win.document.title = 'Pearlflow Mini';
       win.document.body.style.margin = '0';
-      win.document.body.style.background = isDark ? '#09090B' : '#FAFAFA';
+      win.document.body.style.background = isDark ? '#111113' : '#FAFAFA';
       win.document.body.style.color = isDark ? '#FAFAFA' : '#18181B';
       win.document.body.style.fontFamily = 'system-ui, -apple-system, sans-serif';
       win.document.body.style.display = 'flex';
       win.document.body.style.alignItems = 'center';
-      win.document.body.style.justifyContent = 'space-between';
-      win.document.body.style.gap = '10px';
-      win.document.body.style.padding = '0 14px';
+      win.document.body.style.justifyContent = 'center';
+      win.document.body.style.gap = '8px';
       win.document.body.style.height = '100vh';
       win.document.body.style.boxSizing = 'border-box';
 
-      const left = win.document.createElement('div');
-      left.style.display = 'flex';
-      left.style.flexDirection = 'column';
-      left.style.gap = '2px';
-      left.style.minWidth = '86px';
-
-      const title = win.document.createElement('span');
-      title.textContent = 'Pearlflow';
-      title.style.fontSize = '12px';
-      title.style.fontWeight = '600';
-
-      const status = win.document.createElement('span');
-      status.id = 'pearlflow-pip-status';
-      status.textContent = isRecording
-        ? `${isHandsFreeLocked ? 'Hands-Free' : 'Listening'} · ${formatClock(elapsedMs)}`
-        : 'Ready';
-      status.style.fontSize = '11px';
-      status.style.fontFamily = 'ui-monospace, SFMono-Regular, monospace';
-      status.style.color = isDark ? '#A1A1AA' : '#52525B';
-
-      left.appendChild(title);
-      left.appendChild(status);
+      const btn = win.document.createElement('button');
+      btn.textContent = isRecording ? '■' : '●';
+      btn.style.width = '30px';
+      btn.style.height = '30px';
+      btn.style.borderRadius = '999px';
+      btn.style.border = 'none';
+      btn.style.fontSize = '12px';
+      btn.style.cursor = 'pointer';
+      btn.onclick = () => toggleRecordingRef.current();
+      pipBtnRef.current = btn;
 
       const waveWrap = win.document.createElement('div');
       waveWrap.style.display = 'flex';
       waveWrap.style.alignItems = 'center';
-      waveWrap.style.gap = '3px';
-      waveWrap.style.height = '26px';
+      waveWrap.style.gap = '2px';
+      waveWrap.style.height = '18px';
       pipWaveRefs.current = [];
-      for (let i = 0; i < 8; i += 1) {
+      for (let i = 0; i < 5; i += 1) {
         const bar = win.document.createElement('span');
-        bar.style.width = '3px';
-        bar.style.height = '22px';
+        bar.style.width = '2px';
+        bar.style.height = '16px';
         bar.style.borderRadius = '999px';
         bar.style.transformOrigin = 'center';
         bar.style.transition = 'transform 75ms linear';
-        bar.style.transform = 'scaleY(0.16)';
+        bar.style.transform = 'scaleY(0.22)';
         bar.style.background = isDark ? '#3F3F46' : '#D4D4D8';
         pipWaveRefs.current.push(bar);
         waveWrap.appendChild(bar);
       }
 
-      const actions = win.document.createElement('div');
-      actions.style.display = 'flex';
-      actions.style.alignItems = 'center';
-      actions.style.gap = '6px';
-
       const toneBtn = win.document.createElement('button');
-      toneBtn.textContent = TONE_LABELS[activeTone];
+      toneBtn.textContent = TONE_LABELS[activeTone][0];
+      toneBtn.style.width = '30px';
+      toneBtn.style.height = '30px';
+      toneBtn.style.borderRadius = '999px';
       toneBtn.style.border = '1px solid';
-      toneBtn.style.borderRadius = '8px';
-      toneBtn.style.padding = '7px 9px';
       toneBtn.style.fontSize = '11px';
-      toneBtn.style.fontWeight = '600';
+      toneBtn.style.fontWeight = '700';
       toneBtn.style.cursor = 'pointer';
       toneBtn.onclick = () => toneCycleRef.current();
       pipToneBtnRef.current = toneBtn;
 
-      const copyBtn = win.document.createElement('button');
-      copyBtn.textContent = copied ? 'Copied' : 'Copy';
-      copyBtn.style.border = '1px solid';
-      copyBtn.style.borderRadius = '8px';
-      copyBtn.style.padding = '7px 9px';
-      copyBtn.style.fontSize = '11px';
-      copyBtn.style.fontWeight = '600';
-      copyBtn.style.cursor = 'pointer';
-      copyBtn.onclick = () => copyDraftRef.current();
-      pipCopyBtnRef.current = copyBtn;
-
-      const btn = win.document.createElement('button');
-      btn.textContent = isRecording ? 'Stop' : 'Dictate';
-      btn.style.background = isRecording
-        ? '#DC2626'
-        : isDark
-        ? '#F4F4F5'
-        : '#18181B';
-      btn.style.color = isRecording ? '#FFFFFF' : isDark ? '#09090B' : '#FFFFFF';
-      btn.style.border = 'none';
-      btn.style.borderRadius = '8px';
-      btn.style.padding = '8px 13px';
-      btn.style.fontSize = '12px';
-      btn.style.fontWeight = '600';
-      btn.style.cursor = 'pointer';
-      btn.onclick = () => toggleRecordingRef.current();
-      pipBtnRef.current = btn;
-
-      actions.appendChild(toneBtn);
-      actions.appendChild(copyBtn);
-      actions.appendChild(btn);
-
-      win.document.body.appendChild(left);
+      win.document.body.appendChild(btn);
       win.document.body.appendChild(waveWrap);
-      win.document.body.appendChild(actions);
+      win.document.body.appendChild(toneBtn);
 
       win.addEventListener('pagehide', () => {
         pipBtnRef.current = null;
-        pipCopyBtnRef.current = null;
         pipToneBtnRef.current = null;
         pipWaveRefs.current = [];
         setPipWindow(null);
@@ -461,240 +393,192 @@ export const FloatingDictationBar: React.FC<FloatingDictationBarProps> = ({
   const hotkeyLabel = formatHotkeyLabel(hotkeyMode, customHotkey);
   const hasDraft = Boolean(draftText.trim());
   const showFloatingBubble =
-    (isFloatingMode || position !== null) && (isRecording || (isFloatingMode && hasDraft));
+    (isFloatingMode || position !== null || isRecording) &&
+    (isRecording || (isFloatingMode && hasDraft));
 
   const dockedPositionClasses = isFloatingMode
-    ? 'bottom-6 left-1/2 -translate-x-1/2'
-    : 'bottom-5 left-1/2 -translate-x-1/2 lg:left-[calc(50%+8rem)]';
+    ? 'top-3.5 left-1/2 -translate-x-1/2'
+    : 'top-2.5 left-1/2 -translate-x-1/2 lg:left-[calc(50%+8rem)]';
 
   return (
     <div
       ref={barWrapperRef}
       style={position ? { left: `${position.x}px`, top: `${position.y}px` } : undefined}
-      className={`fixed z-40 w-[calc(100%-1.5rem)] max-w-[40rem] ${
+      className={`fixed z-40 flex flex-col items-center ${
         position ? '' : dockedPositionClasses
       } ${isDragging ? 'select-none' : ''}`}
     >
-      {/* Anchored Live Speech / Output Bubble when Floating or Dragged */}
+      {/* Clean 3-Icon Floating Capsule at Top-Center */}
+      <div
+        onPointerDown={handleCapsulePointerDown}
+        title={`Drag capsule · ${captureMode === 'toggle' ? 'Tap' : 'Hold / 2×'} ${hotkeyLabel}`}
+        className={`inline-flex items-center gap-1 rounded-full border p-1 shadow-2xl backdrop-blur-xl transition-all cursor-grab active:cursor-grabbing ${
+          isRecording
+            ? 'border-red-500/50 bg-white/95 dark:bg-[#18181B]/95 ring-2 ring-red-500/20'
+            : 'border-zinc-200/90 dark:border-white/15 bg-white/95 dark:bg-[#111113]/95'
+        } ${isDragging ? 'ring-2 ring-zinc-400/50 dark:ring-white/25' : ''}`}
+      >
+        {isNoteRecording ? (
+          <button
+            type="button"
+            onClick={() => guardAction(onCancelRecording)}
+            title="Discard note capture (Esc)"
+            aria-label="Discard note capture"
+            className="flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200/80 dark:border-white/12 bg-zinc-50 dark:bg-[#18181B] text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white transition-colors"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => guardAction(onToggleRecording)}
+            title={isRecording ? 'Stop recording' : `Dictate (${hotkeyLabel})`}
+            aria-label={isRecording ? 'Stop recording' : 'Start dictation'}
+            className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
+              isRecording
+                ? 'bg-red-500 text-white hover:bg-red-600'
+                : 'bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white'
+            }`}
+          >
+            {isRecording ? (
+              <Square className="h-3 w-3 fill-current" aria-hidden="true" />
+            ) : (
+              <Mic className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => guardAction(handleCycleTone)}
+          title={`Tone: ${TONE_LABELS[activeTone]} (click to cycle)`}
+          aria-label={`Cycle tone (${TONE_LABELS[activeTone]})`}
+          className="relative flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200/80 dark:border-white/12 bg-zinc-50 dark:bg-[#18181B] text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-white/10 transition-colors"
+        >
+          {isRecording ? (
+            <span className="flex items-center gap-[2px] h-4" aria-hidden="true">
+              {MINI_WAVE_INDICES.map((barIdx, i) => {
+                const level = waveformBars[barIdx] ?? 0.22;
+                return (
+                  <span
+                    key={i}
+                    style={{ transform: `scaleY(${Math.max(0.22, level)})` }}
+                    className="h-3.5 w-[2px] rounded-full bg-emerald-500 origin-center transition-transform duration-75"
+                  />
+                );
+              })}
+            </span>
+          ) : (
+            <>
+              <AudioLines className="h-3.5 w-3.5" aria-hidden="true" />
+              <span
+                className={`absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full ring-2 ring-white dark:ring-[#111113] ${
+                  TONE_DOT_COLORS[activeTone]
+                }`}
+              />
+            </>
+          )}
+        </button>
+
+        {isRecording && !isNoteRecording ? (
+          <button
+            type="button"
+            onClick={() => guardAction(onCancelRecording)}
+            title="Cancel recording (Esc)"
+            aria-label="Cancel recording"
+            className="flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200/80 dark:border-white/12 bg-zinc-50 dark:bg-[#18181B] text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white transition-colors"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => guardAction(onToggleNoteCapture)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              onOpenNotes();
+            }}
+            title={
+              isNoteRecording
+                ? 'Stop & save Note'
+                : 'Note Taker (Click: Start Note Capture · Right-click: Open Notes)'
+            }
+            aria-label={isNoteRecording ? 'Stop Note Taker' : 'Start Note Taker'}
+            className={`flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
+              isNoteRecording
+                ? 'border-emerald-500 bg-emerald-600 text-white hover:bg-emerald-500'
+                : 'border-zinc-200/80 dark:border-white/12 bg-zinc-50 dark:bg-[#18181B] text-zinc-700 dark:text-zinc-200 hover:text-emerald-600 dark:hover:text-emerald-400'
+            }`}
+          >
+            {isNoteRecording ? (
+              <Square className="h-3 w-3 fill-current" />
+            ) : (
+              <NotebookPen className="h-3.5 w-3.5" />
+            )}
+          </button>
+        )}
+
+        {position && !isRecording && (
+          <button
+            type="button"
+            onClick={() => guardAction(handleResetPosition)}
+            title="Reset capsule position"
+            aria-label="Reset capsule position"
+            className="flex h-6 w-6 items-center justify-center rounded-full text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors"
+          >
+            <RotateCcw className="h-3 w-3" />
+          </button>
+        )}
+      </div>
+
       {showFloatingBubble && (
         <div
           role="status"
           aria-live="polite"
-          className="mb-2.5 rounded-xl border border-zinc-200 dark:border-white/15 bg-white/95 dark:bg-[#141417]/95 px-3.5 py-2.5 shadow-xl backdrop-blur-md"
+          className="mt-2 max-w-[280px] rounded-xl border border-zinc-200 dark:border-white/15 bg-white/95 dark:bg-[#141417]/95 px-3 py-1.5 shadow-xl backdrop-blur-md"
         >
           {isRecording ? (
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0 flex-1">
-                <p className="text-[11px] font-mono uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                  {isHandsFreeLocked ? 'Hands-Free Live' : 'Listening Live'}
-                </p>
-                <p className="mt-0.5 text-xs leading-relaxed text-zinc-800 dark:text-zinc-100 line-clamp-2">
-                  {livePreviewText ||
-                    'Speak naturally — say "comma", "next line", or "scratch that"...'}
-                </p>
-              </div>
-              <span className="text-[11px] font-mono text-zinc-400 shrink-0">Esc cancels</span>
+            <div className="flex items-center gap-2 text-[11px]">
+              <span className="h-1.5 w-1.5 rounded-full bg-red-500 animate-pulse shrink-0" />
+              <span className="font-mono tabular-nums text-emerald-700 dark:text-emerald-400 shrink-0">
+                {formatClock(elapsedMs)}
+              </span>
+              <span className="truncate text-zinc-700 dark:text-zinc-200">
+                {livePreviewText ||
+                  (isHandsFreeLocked ? 'Hands-Free Live…' : 'Listening…')}
+              </span>
             </div>
           ) : (
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0 flex-1">
-                <p className="text-[11px] font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                  Latest ({TONE_LABELS[activeTone]})
-                </p>
-                <p className="mt-0.5 text-xs text-zinc-800 dark:text-zinc-200 line-clamp-2 whitespace-pre-wrap">
-                  {draftText}
-                </p>
-              </div>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] text-zinc-700 dark:text-zinc-200 line-clamp-1">
+                {draftText}
+              </p>
               <button
                 type="button"
                 onClick={onCopyDraft}
-                className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 dark:border-white/15 bg-zinc-50 dark:bg-[#09090B] px-2.5 py-1.5 text-[11px] font-semibold text-zinc-800 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-[#1F1F24] shrink-0 whitespace-nowrap"
+                title="Copy transcript"
+                className="inline-flex items-center gap-1 rounded-md border border-zinc-200 dark:border-white/15 bg-zinc-50 dark:bg-[#09090B] px-1.5 py-0.5 text-[10px] font-semibold text-zinc-800 dark:text-zinc-100 shrink-0"
               >
-                {copied ? (
-                  <>
-                    <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
-                    <span>Copied</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3 w-3" />
-                    <span>Copy</span>
-                  </>
-                )}
+                {copied ? <Check className="h-2.5 w-2.5 text-emerald-500" /> : <Copy className="h-2.5 w-2.5" />}
+                <span>{copied ? 'Copied' : 'Copy'}</span>
               </button>
             </div>
           )}
         </div>
       )}
 
-      {/* Main Tactile Floating Bar */}
-      <div
-        className={`flex items-center justify-between gap-2.5 rounded-2xl border px-3 py-2 shadow-2xl backdrop-blur-md transition-colors duration-150 ${
-          isRecording
-            ? 'border-zinc-500 dark:border-white/30 bg-white/95 dark:bg-[#18181B]/95'
-            : 'border-zinc-200 dark:border-white/15 bg-white/95 dark:bg-[#111113]/95'
-        } ${isDragging ? 'ring-2 ring-zinc-400/50 dark:ring-white/25' : ''}`}
-      >
-        <div className="flex items-center gap-1.5 shrink-0">
-          {/* Drag Handle */}
-          <button
-            type="button"
-            onPointerDown={handleDragStart}
-            title="Drag floating bar anywhere on screen"
-            aria-label="Drag floating bar"
-            className="touch-none cursor-grab active:cursor-grabbing rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/10 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors"
-          >
-            <GripVertical className="h-4 w-4" aria-hidden="true" />
-          </button>
-
-          <button
-            type="button"
-            onClick={onToggleRecording}
-            className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 ${
-              isRecording
-                ? 'bg-red-600 text-white hover:bg-red-500'
-                : 'bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white'
-            }`}
-          >
-            {isRecording ? (
-              <>
-                <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                <span>Stop</span>
-              </>
-            ) : (
-              <>
-                <Mic className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Dictate</span>
-              </>
-            )}
-          </button>
-
-          {isRecording && (
-            <button
-              type="button"
-              onClick={onCancelRecording}
-              title="Cancel recording (Esc)"
-              aria-label="Cancel recording"
-              className="rounded-xl border border-zinc-200 dark:border-white/12 bg-zinc-100 dark:bg-[#09090B] p-2 text-zinc-600 dark:text-zinc-400 transition-colors hover:text-zinc-900 dark:hover:text-white"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-
-        {/* Live Web Audio FFT Waveform */}
-        <div
-          aria-hidden="true"
-          className="flex flex-1 items-center justify-center gap-1 h-7 px-1 overflow-hidden min-w-[4rem]"
+      {!isRecording && !isFloatingMode && (
+        <button
+          type="button"
+          onClick={handleOpenPiP}
+          title={pipWindow ? 'Close Picture-in-Picture mini capsule' : 'Pop out Mini PiP capsule'}
+          aria-label="Pop out Mini PiP capsule"
+          className="mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-mono text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors"
         >
-          {waveformBars.map((level, index) => (
-            <span
-              key={index}
-              style={{
-                transform: `scaleY(${isRecording ? level : 0.14})`,
-              }}
-              className={`h-6 w-1 rounded-full origin-center transition-transform duration-75 ${
-                isRecording
-                  ? 'bg-zinc-900 dark:bg-zinc-100'
-                  : 'bg-zinc-300 dark:bg-zinc-700'
-              }`}
-            />
-          ))}
-        </div>
-
-        {/* Status / Tone Cycle / Quick Copy / Float & Pop-Out Controls */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          {isRecording ? (
-            <div className="flex items-center gap-1.5 font-mono text-xs tabular-nums text-emerald-700 dark:text-emerald-400 whitespace-nowrap pr-1">
-              <span>{isHandsFreeLocked ? 'Hands-Free' : 'Listening'}</span>
-              <span aria-hidden="true">·</span>
-              <span>{formatClock(elapsedMs)}</span>
-            </div>
-          ) : (
-            <>
-              <div className="hidden md:flex items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400 whitespace-nowrap mr-0.5">
-                <span>{captureMode === 'toggle' ? 'Tap' : 'Hold/2×'}</span>
-                <kbd className="rounded border border-zinc-300 dark:border-white/15 bg-zinc-50 dark:bg-[#09090B] px-1.5 py-0.5 font-mono text-[11px] text-zinc-900 dark:text-zinc-100">
-                  {hotkeyLabel}
-                </kbd>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleCycleTone}
-                title="Click to cycle output tone"
-                className="rounded-lg border border-zinc-200 dark:border-white/12 bg-zinc-50 dark:bg-[#09090B] px-2.5 py-1.5 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-[#1E1E24] transition-colors whitespace-nowrap shrink-0"
-              >
-                {TONE_LABELS[activeTone]}
-              </button>
-
-              {hasDraft && (
-                <button
-                  type="button"
-                  onClick={onCopyDraft}
-                  title="Copy dictated text"
-                  aria-label="Copy dictated text"
-                  className="rounded-lg border border-zinc-200 dark:border-white/12 bg-zinc-50 dark:bg-[#09090B] p-1.5 text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white transition-colors"
-                >
-                  {copied ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" />
-                  )}
-                </button>
-              )}
-            </>
-          )}
-
-          {position && (
-            <button
-              type="button"
-              onClick={handleResetPosition}
-              title="Snap bar back to center"
-              aria-label="Snap bar back to center"
-              className="rounded-lg border border-zinc-200 dark:border-white/12 bg-zinc-50 dark:bg-[#09090B] p-1.5 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={onToggleFloatingMode}
-            title={isFloatingMode ? 'Return to full studio' : 'Experience Floating Bar mode'}
-            aria-label={isFloatingMode ? 'Return to full studio' : 'Experience Floating Bar mode'}
-            className={`rounded-lg border p-1.5 transition-colors ${
-              isFloatingMode
-                ? 'border-zinc-900 dark:border-zinc-100 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950'
-                : 'border-zinc-200 dark:border-white/12 bg-zinc-50 dark:bg-[#09090B] text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white'
-            }`}
-          >
-            {isFloatingMode ? (
-              <Minimize2 className="h-3.5 w-3.5" />
-            ) : (
-              <Maximize2 className="h-3.5 w-3.5" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleOpenPiP}
-            title={pipWindow ? 'Close desktop mini bar' : 'Pop out floating mini bar window'}
-            aria-label={pipWindow ? 'Close desktop mini bar' : 'Pop out floating mini bar window'}
-            className={`rounded-lg border p-1.5 transition-colors ${
-              pipWindow
-                ? 'border-zinc-400 dark:border-white/30 bg-zinc-100 dark:bg-white/15 text-zinc-900 dark:text-white'
-                : 'border-zinc-200 dark:border-white/12 bg-zinc-50 dark:bg-[#09090B] text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white'
-            }`}
-          >
-            {pipWindow ? (
-              <AppWindow className="h-3.5 w-3.5" />
-            ) : (
-              <PictureInPicture2 className="h-3.5 w-3.5" />
-            )}
-          </button>
-        </div>
-      </div>
+          <PictureInPicture2 className="h-2.5 w-2.5" />
+          <span>{hotkeyLabel}</span>
+        </button>
+      )}
     </div>
   );
 };

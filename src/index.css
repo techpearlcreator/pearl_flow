@@ -26,6 +26,54 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Animated Black Pearl sphere & roll+elastic reveal inspired by kannaiah.dev's brand dot */
+@keyframes pearl-roll-pop {
+  0% {
+    transform: scale(0.88) rotate(0deg);
+  }
+  72% {
+    transform: scale(1.22) rotate(720deg);
+  }
+  88% {
+    transform: scale(0.96) rotate(720deg);
+  }
+  100% {
+    transform: scale(1) rotate(720deg);
+  }
+}
+
+@keyframes pearl-ripple {
+  0% {
+    opacity: 0;
+    transform: scale(0.75);
+  }
+  25% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+}
+
+.black-pearl-sphere {
+  background:
+    radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.14) 11%, rgba(0, 0, 0, 0) 26%),
+    radial-gradient(circle at 38% 34%, #3c3c44 0%, #16161b 48%, #040406 100%);
+  box-shadow:
+    inset -2px -3px 6px rgba(0, 0, 0, 0.72),
+    0 2px 6px rgba(255, 255, 255, 0.16),
+    0 0 0 1px rgba(255, 255, 255, 0.2);
+}
+
+.animate-pearl-roll {
+  animation: 1.05s cubic-bezier(0.22, 1, 0.36, 1) 1 pearl-roll-pop;
+}
+
+.animate-pearl-ripple {
+  animation: 2.2s ease-out infinite pearl-ripple;
+}
+
 /* Subtle dual-theme scrollbars */
 ::-webkit-scrollbar {
   width: 6px;

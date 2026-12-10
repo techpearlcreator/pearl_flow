@@ -1,12 +1,16 @@
 export type ToneMode = 'clean' | 'email' | 'chat' | 'code';
 
 export type HotkeyOption =
-  | 'ctrl-space'
   | 'right-alt'
+  | 'ctrl-shift-d'
+  | 'f8'
+  | 'ctrl-space'
   | 'ctrl-shift-space'
   | 'space'
   | 'alt-space'
   | 'custom';
+
+export type TranscriptionPriority = 'final' | 'chunk' | 'interim';
 
 export type CaptureMode = 'smart' | 'hold' | 'toggle';
 
@@ -73,6 +77,7 @@ export interface OverlayState {
   isRecording: boolean;
   isProcessing: boolean;
   isHandsFreeLocked: boolean;
+  isNoteRecording: boolean;
   elapsedMs: number;
   waveformBars: number[];
   livePreviewText: string;

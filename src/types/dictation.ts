@@ -3,8 +3,10 @@ import type { WhisperModelId } from './desktop';
 export type ToneMode = 'clean' | 'email' | 'chat' | 'code';
 
 export type HotkeyOption =
-  | 'ctrl-space'
   | 'right-alt'
+  | 'ctrl-shift-d'
+  | 'f8'
+  | 'ctrl-space'
   | 'ctrl-shift-space'
   | 'space'
   | 'alt-space'
@@ -14,7 +16,7 @@ export type CaptureMode = 'smart' | 'hold' | 'toggle';
 
 export type ThemeMode = 'dark' | 'light';
 
-export type ActiveView = 'dictate' | 'history' | 'dictionary' | 'snippets' | 'settings';
+export type ActiveView = 'dictate' | 'notes' | 'history' | 'dictionary' | 'snippets' | 'settings';
 
 export interface CustomHotkey {
   code: string;
@@ -60,6 +62,7 @@ export interface StudioPreferences {
   customHotkey: CustomHotkey;
   captureMode: CaptureMode;
   removeFillers: boolean;
+  smartRewrite: boolean;
   autoCopyOnStop: boolean;
   autoSaveHistory: boolean;
   defaultTone: ToneMode;
@@ -70,6 +73,32 @@ export interface StudioPreferences {
   warmMicEnabled: boolean;
   soundCuesEnabled: boolean;
   noiseSuppressionMode: boolean;
+}
+
+export type NoteSpeaker = 'you' | 'other';
+
+export interface NoteSegment {
+  id: string;
+  timeLabel: string;
+  text: string;
+  speaker?: NoteSpeaker;
+}
+
+export interface NoteSummary {
+  keyPoints: string[];
+  actionItems: string[];
+  decisions: string[];
+}
+
+export interface NoteEntry {
+  id: string;
+  title: string;
+  createdAt: number;
+  durationMs: number;
+  audioSource: 'mic' | 'system-mic';
+  transcript: string;
+  segments: NoteSegment[];
+  summary: NoteSummary;
 }
 
 export interface AudioDeviceOption {
