@@ -176,7 +176,7 @@ const DEMO_SNIPPETS = STARTER_SNIPPETS.map((item, idx) => ({
 
 const IDLE_BARS = Array.from({ length: 24 }, () => 0.14);
 const GITHUB_REPO_URL = 'https://github.com/techpearlcreator/pearl_flow';
-const RELEASE_BASE_URL = `${GITHUB_REPO_URL}/releases/latest/download`;
+const RELEASE_BASE_URL = `${GITHUB_REPO_URL}/releases/download/v1.1.0`;
 
 const DOWNLOAD_FILES: Record<
   DownloadFlavor,
@@ -663,7 +663,7 @@ export const ShowcaseApp: React.FC = () => {
                   whileHover={{ y: -2 }}
                   whileTap={{ scale: 0.98 }}
                   href={downloadHref}
-                  download={activeDownload.fileName}
+                  download={isLocalHost ? activeDownload.fileName : undefined}
                   onClick={handleTriggerDownload}
                   className="inline-flex items-center gap-2 rounded-xl bg-zinc-950 dark:bg-zinc-100 px-6 py-3.5 text-sm font-semibold text-white dark:text-zinc-950 shadow-[0_12px_28px_-6px_rgba(16,185,129,0.32)] dark:shadow-white/5 hover:bg-zinc-800 dark:hover:bg-white transition-colors"
                 >
@@ -1142,7 +1142,7 @@ export const ShowcaseApp: React.FC = () => {
                     Ready for Windows 10 &amp; 11
                   </h2>
                   <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                    Choose the standard Windows installer or zero-install portable `.exe`. Completely
+                    Choose the standard Windows installer or zero-install portable .exe. Completely
                     free, no subscription or account needed.
                   </p>
                 </div>
@@ -1195,7 +1195,7 @@ export const ShowcaseApp: React.FC = () => {
                   whileHover={{ y: -2 }}
                   whileTap={{ scale: 0.98 }}
                   href={downloadHref}
-                  download={activeDownload.fileName}
+                  download={isLocalHost ? activeDownload.fileName : undefined}
                   onClick={handleTriggerDownload}
                   className="inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-950 dark:bg-zinc-100 px-5 py-3 text-xs font-semibold text-white dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-white transition-colors whitespace-nowrap shrink-0 shadow-[0_10px_24px_-6px_rgba(16,185,129,0.3)] dark:shadow-md"
                 >
