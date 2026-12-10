@@ -193,7 +193,7 @@ const DOWNLOAD_FILES: Record<
     label: 'Windows Portable',
     fileName: 'Pearlflow 1.1.0.exe',
     releaseAsset: 'Pearlflow-1.1.0.exe',
-    size: '~202 MB',
+    size: '~933 MB',
     note: 'Single standalone executable — launch directly from any folder or USB drive.',
   },
 };
