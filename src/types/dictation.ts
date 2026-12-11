@@ -70,6 +70,7 @@ export interface StudioPreferences {
   autoToneByApp: boolean;
   showOverlayAlways: boolean;
   whisperModel: WhisperModelId;
+  dualEngineLive: boolean;
   warmMicEnabled: boolean;
   soundCuesEnabled: boolean;
   noiseSuppressionMode: boolean;

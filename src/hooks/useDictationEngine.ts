@@ -67,12 +67,13 @@ const HOLD_THRESHOLD_MS = 260;
 const DOUBLE_TAP_WINDOW_MS = 340;
 const WHISPER_SAMPLE_RATE = 16000;
 const PRE_ROLL_SAMPLES = Math.round(WHISPER_SAMPLE_RATE * 0.45);
-const INTERIM_POLL_MS = 1800;
-const MAX_INTERIM_SAMPLES = WHISPER_SAMPLE_RATE * 5;
-const MIN_CLAUSE_SAMPLES = Math.round(WHISPER_SAMPLE_RATE * 2.6);
-const MAX_CLAUSE_SAMPLES = Math.round(WHISPER_SAMPLE_RATE * 9.5);
-const DIP_SEARCH_SAMPLES = Math.round(WHISPER_SAMPLE_RATE * 1.4);
-const CLAUSE_PAUSE_MS = 580;
+const EXACT_INTERIM_POLL_MS = 650;
+const TINY_INTERIM_POLL_MS = 450;
+const MAX_INTERIM_SAMPLES = WHISPER_SAMPLE_RATE * 6;
+const MIN_CLAUSE_SAMPLES = Math.round(WHISPER_SAMPLE_RATE * 1.8);
+const MAX_CLAUSE_SAMPLES = Math.round(WHISPER_SAMPLE_RATE * 7.5);
+const DIP_SEARCH_SAMPLES = Math.round(WHISPER_SAMPLE_RATE * 1.2);
+const CLAUSE_PAUSE_MS = 480;
 const CLAUSE_VAD_RMS = 0.0075;
 
 export type DictationTriggerSource = 'hold' | 'double-tap' | 'toggle-key' | 'button';
@@ -84,6 +85,7 @@ interface UseDictationEngineOptions {
   customHotkey: CustomHotkey;
   captureMode: CaptureMode;
   whisperModel: WhisperModelId;
+  dualEngineLive?: boolean;
   warmMicEnabled: boolean;
   soundCuesEnabled: boolean;
   noiseSuppressionMode: boolean;
@@ -213,6 +215,7 @@ interface ClauseBuffer {
   rms: number[];
   samples: number;
   hasSpeech: boolean;
+  speechStartSample: number;
   startTs: number;
   lastSpeechTs: number;
 }
@@ -223,6 +226,7 @@ function createClauseBuffer(): ClauseBuffer {
     rms: [],
     samples: 0,
     hasSpeech: false,
+    speechStartSample: -1,
     startTs: 0,
     lastSpeechTs: 0,
   };
@@ -254,6 +258,7 @@ function drainClauseBuffer(
     buf.rms = [];
     buf.samples = 0;
     buf.hasSpeech = false;
+    buf.speechStartSample = -1;
     buf.startTs = 0;
     return { pcm, startTs: clauseStartTs };
   }
@@ -290,6 +295,7 @@ function drainClauseBuffer(
   buf.rms = carryRms;
   buf.samples = carrySamples;
   buf.hasSpeech = carrySpeech;
+  buf.speechStartSample = carrySpeech ? 0 : -1;
   buf.startTs = carryChunks.length > 0 ? Date.now() : 0;
 
   return { pcm: concatFloat32(headChunks), startTs: clauseStartTs };
@@ -302,6 +308,7 @@ export function useDictationEngine({
   customHotkey,
   captureMode,
   whisperModel,
+  dualEngineLive = false,
   warmMicEnabled,
   soundCuesEnabled,
   noiseSuppressionMode,
@@ -358,6 +365,10 @@ export function useDictationEngine({
   const activeSessionIdRef = useRef<number>(0);
   const chunkChainRef = useRef<Promise<void>>(Promise.resolve());
   const committedDesktopTextRef = useRef<string>('');
+  const pendingClausePreviewsRef = useRef<Array<{ id: number; text: string }>>([]);
+  const activeInterimTextRef = useRef<string>('');
+  const nextClauseIdRef = useRef<number>(1);
+  const interimEpochRef = useRef<number>(0);
   const systemStreamRef = useRef<MediaStream | null>(null);
   const systemSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const systemAnalyserRef = useRef<AnalyserNode | null>(null);
@@ -372,6 +383,8 @@ export function useDictationEngine({
   whisperStatusRef.current = whisperStatus;
   const whisperModelRef = useRef<WhisperModelId>(whisperModel);
   whisperModelRef.current = whisperModel;
+  const dualEngineLiveRef = useRef<boolean>(dualEngineLive);
+  dualEngineLiveRef.current = dualEngineLive;
   const languageRef = useRef<string>(language);
   languageRef.current = language;
   const warmMicEnabledRef = useRef(warmMicEnabled);
@@ -514,14 +527,30 @@ export function useDictationEngine({
     }
   }, []);
 
+  const syncDesktopLiveDisplay = useCallback(() => {
+    const pendingJoined = pendingClausePreviewsRef.current
+      .map((item) => item.text)
+      .filter(Boolean)
+      .join(' ');
+    const combinedInterim = joinWithSpace(pendingJoined, activeInterimTextRef.current).trim();
+    setSessionRawText(committedDesktopTextRef.current);
+    setInterimText(combinedInterim);
+  }, []);
+
   const queueTranscribedClause = useCallback(
-    (clausePcm: Float32Array, clauseStartTs: number, speaker: NoteSpeaker) => {
+    (clausePcm: Float32Array, clauseStartTs: number, speaker: NoteSpeaker, previewText = '') => {
       if (!desktopApi || clausePcm.length < WHISPER_SAMPLE_RATE * 0.25) return;
 
       const sessionId = activeSessionIdRef.current;
       const modelToUse = whisperModelRef.current;
       const langToUse = languageRef.current;
       const clauseElapsed = Math.max(0, (clauseStartTs || Date.now()) - startTimeRef.current);
+      const clauseId = nextClauseIdRef.current++;
+
+      if (previewText.trim()) {
+        pendingClausePreviewsRef.current.push({ id: clauseId, text: previewText.trim() });
+        syncDesktopLiveDisplay();
+      }
 
       const nextInChain = chunkChainRef.current.then(async () => {
         if (activeSessionIdRef.current !== sessionId) return;
@@ -534,23 +563,29 @@ export function useDictationEngine({
             initialPromptRef.current
           );
           if (activeSessionIdRef.current !== sessionId) return;
+          pendingClausePreviewsRef.current = pendingClausePreviewsRef.current.filter(
+            (item) => item.id !== clauseId
+          );
           const cleaned = chunkText.trim();
           if (cleaned) {
             committedDesktopTextRef.current = joinWithSpace(
               committedDesktopTextRef.current,
               cleaned
             );
-            setSessionRawText(committedDesktopTextRef.current);
             onLiveClauseRef.current?.(cleaned, clauseElapsed, speaker);
           }
+          syncDesktopLiveDisplay();
         } catch {
-          // Ignore transient background chunk error cleanly
+          pendingClausePreviewsRef.current = pendingClausePreviewsRef.current.filter(
+            (item) => item.id !== clauseId
+          );
+          syncDesktopLiveDisplay();
         }
       });
 
       chunkChainRef.current = nextInChain;
     },
-    [desktopApi]
+    [desktopApi, syncDesktopLiveDisplay]
   );
 
   const flushChannelClause = useCallback(
@@ -559,7 +594,10 @@ export function useDictationEngine({
       const buf = speaker === 'you' ? micBufferRef.current : sysBufferRef.current;
       const drained = drainClauseBuffer(buf, splitAtDip);
       if (!drained) return;
-      queueTranscribedClause(drained.pcm, drained.startTs, speaker);
+      const capturedPreview = activeInterimTextRef.current;
+      interimEpochRef.current += 1;
+      activeInterimTextRef.current = '';
+      queueTranscribedClause(drained.pcm, drained.startTs, speaker, capturedPreview);
     },
     [desktopApi, queueTranscribedClause]
   );
@@ -619,7 +657,10 @@ export function useDictationEngine({
 
       const now = Date.now();
       if (frameRms >= CLAUSE_VAD_RMS) {
-        if (!buf.hasSpeech) buf.startTs = now;
+        if (!buf.hasSpeech) {
+          buf.startTs = now;
+          buf.speechStartSample = Math.max(0, buf.samples - resampled.length);
+        }
         buf.hasSpeech = true;
         buf.lastSpeechTs = now;
       }
@@ -658,7 +699,10 @@ export function useDictationEngine({
           buf.rms.push(frameRms);
           buf.samples += resampled.length;
           if (frameRms >= CLAUSE_VAD_RMS) {
-            if (!buf.hasSpeech) buf.startTs = now;
+            if (!buf.hasSpeech) {
+              buf.startTs = now;
+              buf.speechStartSample = Math.max(0, buf.samples - resampled.length);
+            }
             buf.hasSpeech = true;
             buf.lastSpeechTs = now;
           }
@@ -860,6 +904,9 @@ export function useDictationEngine({
     sysBufferRef.current = createClauseBuffer();
     sysSmoothRmsRef.current = 0;
     committedDesktopTextRef.current = '';
+    pendingClausePreviewsRef.current = [];
+    activeInterimTextRef.current = '';
+    interimEpochRef.current += 1;
     chunkChainRef.current = Promise.resolve();
     committedSessionRef.current = '';
     currentRunFinalCountRef.current = 0;
@@ -952,17 +999,41 @@ export function useDictationEngine({
       const hasSysTail = sysPcm.length >= WHISPER_SAMPLE_RATE * 0.16 && tailSys.hasSpeech;
 
       setIsProcessing(true);
+      let finalizingTailsDone = false;
       try {
-        await pendingChunkChain;
-        if (activeSessionIdRef.current !== sessionId) return;
-
-        // Flush remaining speaker tails chronologically before concluding session
+        // Build remaining speaker tails right away so fast Tiny preview can surface them immediately
         const tails: Array<{ speaker: NoteSpeaker; pcm: Float32Array; ts: number }> = [];
         if (hasSysTail) tails.push({ speaker: 'other', pcm: sysPcm, ts: tailSys.startTs });
         if (hasMicTail) tails.push({ speaker: 'you', pcm: micPcm, ts: tailMic.startTs });
         tails.sort((a, b) => a.ts - b.ts);
 
-        for (const tail of tails) {
+        if (
+          dualEngineLiveRef.current &&
+          tails.length > 0 &&
+          !activeInterimTextRef.current.trim() &&
+          whisperStatusRef.current.state === 'ready'
+        ) {
+          const previewPcm = tails[tails.length - 1].pcm;
+          if (previewPcm.length >= WHISPER_SAMPLE_RATE * 0.25) {
+            desktopApi
+              .transcribeAudio(previewPcm, whisperModel, language, 'interim', initialPromptRef.current)
+              .then((fastText) => {
+                if (activeSessionIdRef.current !== sessionId || finalizingTailsDone) return;
+                const trimmedFast = fastText.trim();
+                if (trimmedFast && !activeInterimTextRef.current.trim()) {
+                  activeInterimTextRef.current = trimmedFast;
+                  syncDesktopLiveDisplay();
+                }
+              })
+              .catch(() => undefined);
+          }
+        }
+
+        await pendingChunkChain;
+        if (activeSessionIdRef.current !== sessionId) return;
+
+        for (let idx = 0; idx < tails.length; idx += 1) {
+          const tail = tails[idx];
           const tailText = await desktopApi.transcribeAudio(
             tail.pcm,
             whisperModel,
@@ -983,10 +1054,16 @@ export function useDictationEngine({
               tail.speaker
             );
           }
+          if (idx === tails.length - 1) {
+            activeInterimTextRef.current = '';
+          }
+          syncDesktopLiveDisplay();
         }
 
+        finalizingTailsDone = true;
+        activeInterimTextRef.current = '';
+        pendingClausePreviewsRef.current = [];
         const mergedTranscript = committedDesktopTextRef.current.trim();
-        resetSessionBuffers();
 
         if (mergedTranscript.length > 0) {
           onSessionCompleteRef.current(mergedTranscript, durationMs, {
@@ -994,7 +1071,9 @@ export function useDictationEngine({
             activeApp: capturedContext,
           });
         }
+        resetSessionBuffers();
       } catch (err) {
+        finalizingTailsDone = true;
         resetSessionBuffers();
         const msg = err instanceof Error ? err.message : String(err);
         setError(`Offline Whisper transcription error: ${msg}`);
@@ -1045,6 +1124,7 @@ export function useDictationEngine({
     resetSessionBuffers,
     soundCuesEnabled,
     stopSessionTimers,
+    syncDesktopLiveDisplay,
     teardownAudioPipeline,
     whisperModel,
   ]);
@@ -1178,6 +1258,9 @@ export function useDictationEngine({
         }
 
         // Periodic live preview of whichever speaker stream is currently active
+        const pollIntervalMs = dualEngineLiveRef.current
+          ? TINY_INTERIM_POLL_MS
+          : EXACT_INTERIM_POLL_MS;
         interimTimerRef.current = window.setInterval(async () => {
           if (!isRecordingRef.current || interimBusyRef.current) return;
           if (whisperStatusRef.current.state !== 'ready') return;
@@ -1186,9 +1269,19 @@ export function useDictationEngine({
             hasSystemAudioRef.current && sysBufferRef.current.lastSpeechTs >= micBufferRef.current.lastSpeechTs
               ? sysBufferRef.current
               : micBufferRef.current;
-          const snapshot = concatFloat32(activeBuf.chunks, MAX_INTERIM_SAMPLES);
-          if (snapshot.length < WHISPER_SAMPLE_RATE * 0.6) return;
+          if (!activeBuf.hasSpeech) return;
+          const speechSpanSamples =
+            activeBuf.speechStartSample >= 0 ? activeBuf.samples - activeBuf.speechStartSample : 0;
+          const minSpeechSamples = dualEngineLiveRef.current
+            ? Math.round(WHISPER_SAMPLE_RATE * 0.4)
+            : Math.round(WHISPER_SAMPLE_RATE * 0.85);
+          if (speechSpanSamples < minSpeechSamples) return;
 
+          const snapshot = concatFloat32(activeBuf.chunks, MAX_INTERIM_SAMPLES);
+          if (snapshot.length < minSpeechSamples) return;
+
+          const callEpoch = interimEpochRef.current;
+          const sessionId = activeSessionIdRef.current;
           interimBusyRef.current = true;
           try {
             const partial = await desktopApi.transcribeAudio(
@@ -1198,17 +1291,24 @@ export function useDictationEngine({
               'interim',
               initialPromptRef.current
             );
-            if (isRecordingRef.current && partial.trim()) {
-              setSessionRawText(
-                joinWithSpace(committedDesktopTextRef.current, partial.trim())
-              );
+            if (
+              !isRecordingRef.current ||
+              activeSessionIdRef.current !== sessionId ||
+              interimEpochRef.current !== callEpoch
+            ) {
+              return;
+            }
+            const trimmedPartial = partial.trim();
+            if (trimmedPartial) {
+              activeInterimTextRef.current = trimmedPartial;
+              syncDesktopLiveDisplay();
             }
           } catch {
             // Ignore transient interim errors
           } finally {
             interimBusyRef.current = false;
           }
-        }, INTERIM_POLL_MS);
+        }, pollIntervalMs);
 
         return;
       }
@@ -1321,6 +1421,7 @@ export function useDictationEngine({
       resetSessionBuffers,
       soundCuesEnabled,
       startWaveformInterval,
+      syncDesktopLiveDisplay,
       whisperModel,
     ]
   );

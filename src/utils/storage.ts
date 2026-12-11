@@ -57,6 +57,7 @@ export const DEFAULT_PREFERENCES: StudioPreferences = {
   autoToneByApp: true,
   showOverlayAlways: true,
   whisperModel: 'onnx-community/whisper-base.en',
+  dualEngineLive: false,
   warmMicEnabled: true,
   soundCuesEnabled: true,
   noiseSuppressionMode: false,

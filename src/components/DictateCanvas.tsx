@@ -309,7 +309,12 @@ export const DictateCanvas: React.FC<DictateCanvasProps> = ({
         >
           <div className="flex items-center justify-between text-xs text-zinc-900 dark:text-zinc-100 font-medium">
             <span className="flex items-center gap-2">
-              {isProcessing ? 'Transcribing offline...' : 'Live Formatted Stream'}
+              <span
+                className={`h-2 w-2 rounded-full animate-pulse shrink-0 ${
+                  isProcessing ? 'bg-emerald-500' : 'bg-red-500'
+                }`}
+              />
+              <span>Live Heard Stream</span>
               {activeApp && !activeApp.isPearlflow && (
                 <span className="rounded bg-zinc-100 dark:bg-white/10 px-2 py-0.5 text-[11px] font-mono text-zinc-700 dark:text-zinc-200">
                   Target: {activeApp.appName}
@@ -318,22 +323,27 @@ export const DictateCanvas: React.FC<DictateCanvasProps> = ({
             </span>
             <span className="font-mono text-zinc-500 dark:text-zinc-400">
               {isProcessing
-                ? 'Running local Whisper...'
+                ? 'Finalizing tail…'
                 : isHandsFreeLocked
                 ? 'Hands-Free Locked · Esc to cancel'
                 : 'Listening · Release to finish'}
             </span>
           </div>
-          <p className="text-sm leading-relaxed text-zinc-900 dark:text-zinc-100 whitespace-pre-wrap min-h-[1.5rem]">
+          <p className="text-sm leading-relaxed text-zinc-900 dark:text-zinc-100 whitespace-pre-wrap min-h-[1.5rem] max-h-44 overflow-y-auto">
             {liveFormattedCommitted}
             {liveFormattedCommitted && liveFormattedInterim ? ' ' : ''}
             {liveFormattedInterim ? (
               <span className="text-zinc-500 dark:text-zinc-400">{liveFormattedInterim}</span>
             ) : !liveFormattedCommitted ? (
               <span className="text-zinc-400 dark:text-zinc-500">
-                Speak naturally — pauses stay on the same line until you say &ldquo;next line&rdquo; or &ldquo;new paragraph&rdquo;...
+                {isProcessing
+                  ? 'Capturing last words…'
+                  : 'Speak naturally — pauses stay on the same line until you say \u201Cnext line\u201D or \u201Cnew paragraph\u201D...'}
               </span>
             ) : null}
+            {(liveFormattedCommitted || liveFormattedInterim) && (
+              <span className="inline-block ml-1 h-3 w-1 rounded-full bg-emerald-500/80 animate-pulse align-middle" />
+            )}
           </p>
         </div>
       )}

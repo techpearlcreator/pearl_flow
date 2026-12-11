@@ -40,6 +40,7 @@ const MINI_WAVE_INDICES = [3, 8, 12, 16, 20];
 
 interface FloatingDictationBarProps {
   isRecording: boolean;
+  isProcessing?: boolean;
   isNoteRecording: boolean;
   isHandsFreeLocked: boolean;
   elapsedMs: number;
@@ -50,6 +51,8 @@ interface FloatingDictationBarProps {
   activeTone: ToneMode;
   theme: ThemeMode;
   livePreviewText: string;
+  committedPreviewText?: string;
+  interimPreviewText?: string;
   draftText: string;
   copied: boolean;
   isFloatingMode: boolean;
@@ -97,6 +100,7 @@ function loadSavedPosition(): BarPosition | null {
 
 export const FloatingDictationBar: React.FC<FloatingDictationBarProps> = ({
   isRecording,
+  isProcessing = false,
   isNoteRecording,
   isHandsFreeLocked,
   elapsedMs,
@@ -107,6 +111,8 @@ export const FloatingDictationBar: React.FC<FloatingDictationBarProps> = ({
   activeTone,
   theme,
   livePreviewText,
+  committedPreviewText,
+  interimPreviewText,
   draftText,
   copied,
   isFloatingMode,
@@ -138,6 +144,14 @@ export const FloatingDictationBar: React.FC<FloatingDictationBarProps> = ({
   const pipBtnRef = useRef<HTMLButtonElement | null>(null);
   const pipToneBtnRef = useRef<HTMLButtonElement | null>(null);
   const pipWaveRefs = useRef<HTMLSpanElement[]>([]);
+  const bubbleScrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const el = bubbleScrollRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [livePreviewText, committedPreviewText, interimPreviewText]);
 
   const toggleRecordingRef = useRef(onToggleRecording);
   toggleRecordingRef.current = onToggleRecording;
@@ -392,9 +406,15 @@ export const FloatingDictationBar: React.FC<FloatingDictationBarProps> = ({
 
   const hotkeyLabel = formatHotkeyLabel(hotkeyMode, customHotkey);
   const hasDraft = Boolean(draftText.trim());
+  const isLiveOrFinalizing = isRecording || isProcessing;
   const showFloatingBubble =
-    (isFloatingMode || position !== null || isRecording) &&
-    (isRecording || (isFloatingMode && hasDraft));
+    (isFloatingMode || position !== null || isLiveOrFinalizing) &&
+    (isLiveOrFinalizing || (isFloatingMode && hasDraft));
+
+  const committedClean = committedPreviewText?.trim() ?? '';
+  const interimClean = interimPreviewText?.trim() ?? '';
+  const hasSplitPreview = Boolean(committedClean || interimClean);
+  const hasHeardText = Boolean(hasSplitPreview || livePreviewText.trim());
 
   const dockedPositionClasses = isFloatingMode
     ? 'top-3.5 left-1/2 -translate-x-1/2'
@@ -535,18 +555,59 @@ export const FloatingDictationBar: React.FC<FloatingDictationBarProps> = ({
         <div
           role="status"
           aria-live="polite"
-          className="mt-2 max-w-[280px] rounded-xl border border-zinc-200 dark:border-white/15 bg-white/95 dark:bg-[#141417]/95 px-3 py-1.5 shadow-xl backdrop-blur-md"
+          className="mt-2 w-[340px] max-w-[calc(100vw-2rem)] rounded-xl border border-zinc-200 dark:border-white/15 bg-white/95 dark:bg-[#141417]/95 px-3 py-2 shadow-xl backdrop-blur-md"
         >
-          {isRecording ? (
-            <div className="flex items-center gap-2 text-[11px]">
-              <span className="h-1.5 w-1.5 rounded-full bg-red-500 animate-pulse shrink-0" />
-              <span className="font-mono tabular-nums text-emerald-700 dark:text-emerald-400 shrink-0">
-                {formatClock(elapsedMs)}
-              </span>
-              <span className="truncate text-zinc-700 dark:text-zinc-200">
-                {livePreviewText ||
-                  (isHandsFreeLocked ? 'Hands-Free Live…' : 'Listening…')}
-              </span>
+          {isLiveOrFinalizing ? (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2 text-[10px]">
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full animate-pulse shrink-0 ${
+                      isProcessing ? 'bg-emerald-500' : 'bg-red-500'
+                    }`}
+                  />
+                  <span className="font-mono tabular-nums text-emerald-700 dark:text-emerald-400 shrink-0">
+                    {formatClock(elapsedMs)}
+                  </span>
+                </div>
+                <span className="font-mono text-zinc-500 dark:text-zinc-400">
+                  {isProcessing
+                    ? 'Finalizing…'
+                    : isHandsFreeLocked
+                    ? 'Hands-Free Live'
+                    : 'Live'}
+                </span>
+              </div>
+              <div
+                ref={bubbleScrollRef}
+                className="max-h-32 overflow-y-auto text-xs leading-relaxed whitespace-pre-wrap break-words"
+              >
+                {hasHeardText ? (
+                  hasSplitPreview ? (
+                    <p className="text-zinc-900 dark:text-zinc-100">
+                      {committedClean && <span>{committedClean}</span>}
+                      {committedClean && interimClean ? ' ' : ''}
+                      {interimClean && (
+                        <span className="text-zinc-500 dark:text-zinc-400">{interimClean}</span>
+                      )}
+                      <span className="inline-block ml-1 h-2.5 w-1 rounded-full bg-emerald-500/80 animate-pulse align-middle" />
+                    </p>
+                  ) : (
+                    <p className="text-zinc-900 dark:text-zinc-100">
+                      {livePreviewText}
+                      <span className="inline-block ml-1 h-2.5 w-1 rounded-full bg-emerald-500/80 animate-pulse align-middle" />
+                    </p>
+                  )
+                ) : (
+                  <p className="text-zinc-500 dark:text-zinc-400">
+                    {isProcessing
+                      ? 'Capturing last words…'
+                      : isHandsFreeLocked
+                      ? 'Hands-Free Live…'
+                      : 'Listening…'}
+                  </p>
+                )}
+              </div>
             </div>
           ) : (
             <div className="flex items-center justify-between gap-2">

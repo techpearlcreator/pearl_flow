@@ -6,11 +6,12 @@ export const WHISPER_SAMPLE_RATE = 16000;
  */
 export function preprocessAudioForSpeech(
   raw: Float32Array,
-  options?: { trimSilence?: boolean }
+  options?: { trimSilence?: boolean; fastPadding?: boolean }
 ): Float32Array | null {
   if (raw.length < WHISPER_SAMPLE_RATE * 0.14) return null;
 
   const trimSilence = options?.trimSilence !== false;
+  const fastPadding = options?.fastPadding === true;
 
   // 1. Compute DC offset
   let mean = 0;
@@ -72,10 +73,10 @@ export function preprocessAudioForSpeech(
         if (rmsVal < minFrame) minFrame = rmsVal;
       }
 
-      // Cap globalRms contribution so loud vowels mid-clip do not mask soft word onsets
+      // Cap noise-floor multiplier and globalRms so continuous speech (no silence frames) is never dropped
       const speechThreshold = Math.max(
         0.0016,
-        minFrame * 2.1,
+        Math.min(0.02, minFrame * 2.1),
         Math.min(0.0095, globalRms * 0.08)
       );
       const padSamples = Math.round(WHISPER_SAMPLE_RATE * 0.26);
@@ -127,9 +128,9 @@ export function preprocessAudioForSpeech(
     normalized = trimmed === filtered ? filtered : new Float32Array(trimmed);
   }
 
-  // 5. Pad short utterance boundaries (120ms lead + 220ms tail) so abrupt mic stops do not cause hallucinations
-  const leadPad = Math.round(WHISPER_SAMPLE_RATE * 0.12);
-  const tailPad = Math.round(WHISPER_SAMPLE_RATE * 0.22);
+  // 5. Pad short utterance boundaries so abrupt mic stops do not cause hallucinations
+  const leadPad = Math.round(WHISPER_SAMPLE_RATE * (fastPadding ? 0.06 : 0.12));
+  const tailPad = Math.round(WHISPER_SAMPLE_RATE * (fastPadding ? 0.1 : 0.22));
   const padded = new Float32Array(leadPad + normalized.length + tailPad);
   padded.set(normalized, leadPad);
   return padded;

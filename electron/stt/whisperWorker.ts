@@ -1,8 +1,18 @@
 import os from 'node:os';
-import { parentPort } from 'node:worker_threads';
+import { parentPort, workerData } from 'node:worker_threads';
 import { env, pipeline, type AutomaticSpeechRecognitionPipeline } from '@huggingface/transformers';
 import { preprocessAudioForSpeech, WHISPER_SAMPLE_RATE } from './audioPreprocess';
 import type { TranscriptionPriority, WhisperModelId, WhisperStatus } from '../shared/types';
+
+interface WorkerInitData {
+  role?: 'primary' | 'live';
+  maxThreads?: number;
+  quiet?: boolean;
+}
+
+const initData = (workerData ?? {}) as WorkerInitData;
+const IS_QUIET_WORKER = Boolean(initData.quiet);
+const IS_LIVE_LANE = initData.role === 'live';
 
 interface WorkerRequest {
   id: number;
@@ -34,13 +44,18 @@ const WHISPER_LANG_MAP: Record<string, string> = {
   zh: 'chinese',
 };
 
-const CPU_THREADS = Math.min(8, Math.max(2, Math.floor(os.cpus().length * 0.75)));
+const DEFAULT_CPU_THREADS = Math.min(8, Math.max(2, Math.floor(os.cpus().length * 0.75)));
+const CPU_THREADS = Math.max(
+  1,
+  Math.min(initData.maxThreads ?? DEFAULT_CPU_THREADS, os.cpus().length || 2)
+);
 
 let activePipeline: AutomaticSpeechRecognitionPipeline | null = null;
 let loadedModelId: WhisperModelId | null = null;
 let loadingPromise: Promise<AutomaticSpeechRecognitionPipeline> | null = null;
 
 function postStatus(status: WhisperStatus): void {
+  if (IS_QUIET_WORKER) return;
   parentPort?.postMessage({ type: 'status', status });
 }
 
@@ -253,9 +268,11 @@ parentPort?.on('message', async (req: WorkerRequest) => {
     }
 
     if (req.type === 'transcribe') {
+      const isInterim = req.priority === 'interim';
       const processed = req.audio
         ? preprocessAudioForSpeech(req.audio, {
-            trimSilence: req.priority !== 'interim',
+            trimSilence: true,
+            fastPadding: isInterim && IS_LIVE_LANE,
           })
         : null;
       if (!processed) {
@@ -271,8 +288,9 @@ parentPort?.on('message', async (req: WorkerRequest) => {
 
       const genOptions: Record<string, unknown> = {
         ...(isEnglishOnly ? {} : { language: whisperLang, task: 'transcribe' }),
-        num_beams: req.priority === 'interim' ? 1 : req.priority === 'final' ? 3 : 2,
+        num_beams: req.priority === 'final' ? 2 : 1,
         no_repeat_ngram_size: 3,
+        ...(isInterim ? { max_new_tokens: 96 } : {}),
         ...(needsChunking ? { chunk_length_s: 24, stride_length_s: 4 } : {}),
       };
 
@@ -280,7 +298,7 @@ parentPort?.on('message', async (req: WorkerRequest) => {
         pipe,
         processed,
         genOptions,
-        req.priority === 'interim' ? undefined : req.initialPrompt
+        req.initialPrompt
       );
 
       parentPort?.postMessage({

@@ -405,6 +405,7 @@ export default function App() {
     customHotkey: preferences.customHotkey,
     captureMode: preferences.captureMode,
     whisperModel: preferences.whisperModel,
+    dualEngineLive: preferences.dualEngineLive,
     warmMicEnabled: preferences.warmMicEnabled,
     soundCuesEnabled: preferences.soundCuesEnabled,
     noiseSuppressionMode: preferences.noiseSuppressionMode,
@@ -434,6 +435,7 @@ export default function App() {
         autoToneByApp: preferences.autoToneByApp,
         showOverlayAlways: preferences.showOverlayAlways,
         whisperModel: preferences.whisperModel,
+        dualEngineLive: preferences.dualEngineLive,
         warmMicEnabled: preferences.warmMicEnabled,
         soundCuesEnabled: preferences.soundCuesEnabled,
         noiseSuppressionMode: preferences.noiseSuppressionMode,
@@ -444,6 +446,7 @@ export default function App() {
     preferences.autoToneByApp,
     preferences.captureMode,
     preferences.customHotkey,
+    preferences.dualEngineLive,
     preferences.hotkeyMode,
     preferences.language,
     preferences.noiseSuppressionMode,
@@ -481,6 +484,44 @@ export default function App() {
     preferences.autoToneByApp && engine.activeApp && !engine.activeApp.isPearlflow
       ? engine.activeApp.suggestedTone
       : activeTone;
+
+  const committedPreviewText = useMemo(() => {
+    const raw = engine.sessionRawText.trim();
+    if (!raw) return '';
+    return formatLivePreview(raw, {
+      toneMode: effectiveOverlayTone,
+      removeFillers: preferences.removeFillers,
+      smartRewrite: preferences.smartRewrite,
+      dictionary,
+      snippets,
+    });
+  }, [
+    dictionary,
+    effectiveOverlayTone,
+    engine.sessionRawText,
+    preferences.removeFillers,
+    preferences.smartRewrite,
+    snippets,
+  ]);
+
+  const interimPreviewText = useMemo(() => {
+    const raw = engine.interimText.trim();
+    if (!raw) return '';
+    return formatLivePreview(raw, {
+      toneMode: effectiveOverlayTone,
+      removeFillers: preferences.removeFillers,
+      smartRewrite: preferences.smartRewrite,
+      dictionary,
+      snippets,
+    });
+  }, [
+    dictionary,
+    effectiveOverlayTone,
+    engine.interimText,
+    preferences.removeFillers,
+    preferences.smartRewrite,
+    snippets,
+  ]);
 
   const livePreviewText = useMemo(() => {
     const combinedRaw = [engine.sessionRawText.trim(), engine.interimText.trim()]
@@ -529,6 +570,8 @@ export default function App() {
       elapsedMs: engine.elapsedMs,
       waveformBars: engine.waveformBars,
       livePreviewText,
+      committedPreviewText,
+      interimPreviewText,
       lastToast: toastMessage,
       activeApp: engine.activeApp,
       activeTone: effectiveOverlayTone,
@@ -547,10 +590,13 @@ export default function App() {
     engine.isRecording,
     engine.waveformBars,
     engine.whisperStatus,
+    committedPreviewText,
+    interimPreviewText,
     isNoteCapture,
     livePreviewText,
     preferences.captureMode,
     preferences.customHotkey,
+    preferences.dualEngineLive,
     preferences.hotkeyMode,
     preferences.theme,
     toastMessage,
@@ -921,8 +967,11 @@ export default function App() {
               customHotkey={preferences.customHotkey}
               captureMode={preferences.captureMode}
               isRecording={engine.isRecording}
+              isProcessing={engine.isProcessing}
               isHandsFreeLocked={engine.isHandsFreeLocked}
               livePreviewText={livePreviewText}
+              committedPreviewText={committedPreviewText}
+              interimPreviewText={interimPreviewText}
               copied={copied}
               onCopy={() => copyToClipboard(draftText)}
               onClear={handleClearDraft}
@@ -974,6 +1023,7 @@ export default function App() {
                   elapsedMs={engine.elapsedMs}
                   liveSegments={liveNoteSegments}
                   liveSessionRawText={engine.sessionRawText}
+                  liveInterimText={engine.interimText}
                   noteTitleDraft={noteTitleDraft}
                   audioSource={noteAudioSource}
                   onChangeTitleDraft={setNoteTitleDraft}
@@ -1064,6 +1114,7 @@ export default function App() {
       {(!engine.isDesktop || !preferences.showOverlayAlways) && (
         <FloatingDictationBar
           isRecording={engine.isRecording}
+          isProcessing={engine.isProcessing}
           isNoteRecording={isNoteCapture && engine.isRecording}
           isHandsFreeLocked={engine.isHandsFreeLocked}
           elapsedMs={engine.elapsedMs}
@@ -1074,6 +1125,8 @@ export default function App() {
           activeTone={activeTone}
           theme={preferences.theme}
           livePreviewText={livePreviewText}
+          committedPreviewText={committedPreviewText}
+          interimPreviewText={interimPreviewText}
           draftText={draftText}
           copied={copied}
           isFloatingMode={isFloatingMode}

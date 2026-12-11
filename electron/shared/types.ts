@@ -53,6 +53,7 @@ export interface DesktopPreferencesSync {
   autoToneByApp: boolean;
   showOverlayAlways: boolean;
   whisperModel: WhisperModelId;
+  dualEngineLive?: boolean;
   warmMicEnabled: boolean;
   soundCuesEnabled: boolean;
   noiseSuppressionMode: boolean;
@@ -81,6 +82,8 @@ export interface OverlayState {
   elapsedMs: number;
   waveformBars: number[];
   livePreviewText: string;
+  committedPreviewText?: string;
+  interimPreviewText?: string;
   lastToast: string | null;
   activeApp: ActiveAppContext | null;
   activeTone: ToneMode;

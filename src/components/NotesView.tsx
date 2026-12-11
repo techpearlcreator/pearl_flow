@@ -38,6 +38,7 @@ interface NotesViewProps {
   elapsedMs: number;
   liveSegments: NoteSegment[];
   liveSessionRawText: string;
+  liveInterimText?: string;
   noteTitleDraft: string;
   audioSource: 'mic' | 'system-mic';
   onChangeTitleDraft: (title: string) => void;
@@ -56,6 +57,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
   elapsedMs,
   liveSegments,
   liveSessionRawText,
+  liveInterimText = '',
   noteTitleDraft,
   audioSource,
   onChangeTitleDraft,
@@ -199,9 +201,14 @@ export const NotesView: React.FC<NotesViewProps> = ({
               </div>
             ))}
 
-            {isNoteRecording && liveSessionRawText && (
-              <p className="text-xs italic text-zinc-500 dark:text-zinc-400">
-                {liveSessionRawText}
+            {(isNoteRecording || isProcessing) && (liveSessionRawText || liveInterimText) && (
+              <p className="text-xs leading-relaxed text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap">
+                {liveSessionRawText && <span>{liveSessionRawText}</span>}
+                {liveSessionRawText && liveInterimText ? ' ' : ''}
+                {liveInterimText && (
+                  <span className="italic text-zinc-500 dark:text-zinc-400">{liveInterimText}</span>
+                )}
+                <span className="inline-block ml-1 h-2.5 w-1 rounded-full bg-emerald-500/80 animate-pulse align-middle" />
               </p>
             )}
           </div>

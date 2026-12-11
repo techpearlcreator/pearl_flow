@@ -1,8 +1,8 @@
 import path from 'node:path';
 import { BrowserWindow, screen } from 'electron';
 
-export const OVERLAY_WIDTH = 280;
-export const OVERLAY_HEIGHT = 112;
+export const OVERLAY_WIDTH = 380;
+export const OVERLAY_HEIGHT = 216;
 
 export function createOverlayWindow(options: {
   preloadPath: string;

@@ -68,7 +68,15 @@ export const DesktopOverlay: React.FC = () => {
     moved: boolean;
   } | null>(null);
   const suppressClickRef = useRef(false);
+  const bubbleScrollRef = useRef<HTMLDivElement | null>(null);
   const desktopApi = window.pearlflowDesktop;
+
+  useEffect(() => {
+    const el = bubbleScrollRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [state.livePreviewText, state.committedPreviewText, state.interimPreviewText]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', state.theme === 'dark');
@@ -156,6 +164,11 @@ export const DesktopOverlay: React.FC = () => {
     state.isProcessing ||
     isDownloading ||
     Boolean(state.lastToast);
+
+  const committedText = state.committedPreviewText?.trim() ?? '';
+  const interimText = state.interimPreviewText?.trim() ?? '';
+  const hasSplitPreview = Boolean(committedText || interimText);
+  const hasAnyHeardText = Boolean(hasSplitPreview || state.livePreviewText.trim());
 
   return (
     <div className="h-screen w-screen flex flex-col justify-start items-center pt-1.5 px-2 bg-transparent overflow-hidden select-none">
@@ -289,7 +302,7 @@ export const DesktopOverlay: React.FC = () => {
         )}
       </div>
 
-      {/* Compact Context Pill below the 3-icon capsule — appears only when active / finalizing / pasted */}
+      {/* Expanded Multi-Line Heard-Text Bubble below the 3-icon capsule */}
       {showMicroBubble && (
         <div
           onMouseEnter={handleInteractiveEnter}
@@ -299,43 +312,71 @@ export const DesktopOverlay: React.FC = () => {
               desktopApi?.sendOverlayAction('open-notes');
             }
           }}
-          className="mt-1.5 max-w-[260px] rounded-xl border border-zinc-200/90 dark:border-white/15 bg-white/95 dark:bg-[#141417]/95 px-2.5 py-1.5 shadow-xl backdrop-blur-md"
+          className="mt-1.5 w-[356px] max-w-[calc(100vw-16px)] rounded-xl border border-zinc-200/90 dark:border-white/15 bg-white/95 dark:bg-[#141417]/95 px-3 py-2 shadow-xl backdrop-blur-md"
         >
-          {state.isRecording ? (
-            <div className="flex items-center gap-2 text-[11px]">
-              <span
-                className={`h-1.5 w-1.5 rounded-full animate-pulse shrink-0 ${
-                  state.isNoteRecording ? 'bg-emerald-500' : 'bg-red-500'
-                }`}
-              />
-              <span className="font-mono tabular-nums text-emerald-700 dark:text-emerald-400 shrink-0">
-                {state.isNoteRecording ? `NOTE ${formatClock(state.elapsedMs)}` : formatClock(state.elapsedMs)}
-              </span>
-              {state.livePreviewText ? (
-                <span className="truncate text-zinc-700 dark:text-zinc-200">
-                  {state.livePreviewText}
-                </span>
-              ) : (
-                <span className="truncate text-zinc-500 dark:text-zinc-400">
-                  {state.isNoteRecording
-                    ? 'You + Other…'
-                    : state.activeApp && !state.activeApp.isPearlflow
-                    ? `→ ${state.activeApp.appName}`
+          {state.isRecording || state.isProcessing ? (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2 text-[10px]">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full animate-pulse shrink-0 ${
+                      state.isProcessing
+                        ? 'bg-emerald-500'
+                        : state.isNoteRecording
+                        ? 'bg-emerald-500'
+                        : 'bg-red-500'
+                    }`}
+                  />
+                  <span className="font-mono tabular-nums text-emerald-700 dark:text-emerald-400 shrink-0">
+                    {state.isNoteRecording
+                      ? `NOTE ${formatClock(state.elapsedMs)}`
+                      : formatClock(state.elapsedMs)}
+                  </span>
+                  {state.activeApp && !state.activeApp.isPearlflow && (
+                    <span className="truncate font-mono text-zinc-500 dark:text-zinc-400">
+                      → {state.activeApp.appName}
+                    </span>
+                  )}
+                </div>
+                <span className="font-mono text-zinc-500 dark:text-zinc-400 shrink-0">
+                  {state.isProcessing
+                    ? 'Finalizing…'
                     : state.isHandsFreeLocked
                     ? 'Hands-Free'
-                    : 'Listening…'}
+                    : 'Live'}
                 </span>
-              )}
-            </div>
-          ) : state.isProcessing ? (
-            <div className="flex items-center gap-1.5 text-[11px] text-zinc-700 dark:text-zinc-200">
-              <Loader2 className="h-3 w-3 animate-spin text-emerald-500 shrink-0" />
-              <span className="truncate">
-                Fast transcribe
-                {state.activeApp && !state.activeApp.isPearlflow
-                  ? ` → ${state.activeApp.appName}`
-                  : '…'}
-              </span>
+              </div>
+
+              <div
+                ref={bubbleScrollRef}
+                className="max-h-[124px] overflow-y-auto text-[12px] leading-relaxed whitespace-pre-wrap break-words pr-0.5"
+              >
+                {hasAnyHeardText ? (
+                  hasSplitPreview ? (
+                    <p className="text-zinc-900 dark:text-zinc-100">
+                      {committedText && <span>{committedText}</span>}
+                      {committedText && interimText ? ' ' : ''}
+                      {interimText && (
+                        <span className="text-zinc-500 dark:text-zinc-400">{interimText}</span>
+                      )}
+                      <span className="inline-block ml-1 h-2.5 w-1 rounded-full bg-emerald-500/80 animate-pulse align-middle" />
+                    </p>
+                  ) : (
+                    <p className="text-zinc-900 dark:text-zinc-100">
+                      {state.livePreviewText}
+                      <span className="inline-block ml-1 h-2.5 w-1 rounded-full bg-emerald-500/80 animate-pulse align-middle" />
+                    </p>
+                  )
+                ) : (
+                  <p className="text-zinc-500 dark:text-zinc-400">
+                    {state.isProcessing
+                      ? 'Capturing last words…'
+                      : state.isNoteRecording
+                      ? 'Listening (You + Other)…'
+                      : 'Listening…'}
+                  </p>
+                )}
+              </div>
             </div>
           ) : isDownloading ? (
             <div className="flex items-center gap-2 text-[11px] text-zinc-700 dark:text-zinc-200">

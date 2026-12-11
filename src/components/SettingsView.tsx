@@ -476,6 +476,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 {WHISPER_MODELS.find((m) => m.id === preferences.whisperModel)?.note}
               </p>
             </div>
+
+            <label className="flex items-center justify-between gap-4 pt-2 border-t border-zinc-200/80 dark:border-white/10 cursor-pointer">
+              <div>
+                <p className="text-xs font-medium text-zinc-900 dark:text-white">
+                  Ultra-Fast Tiny Live Preview (Dual-Engine)
+                </p>
+                <p className="text-[11px] text-zinc-600 dark:text-zinc-400 mt-0.5">
+                  Off (Recommended): Uses your selected model above for exact live words matching the final output. On: Streams faster Tiny drafts while speaking, then refines on pause/stop.
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={preferences.dualEngineLive}
+                onChange={(e) => onUpdatePreferences({ dualEngineLive: e.target.checked })}
+                className="h-4 w-4 accent-zinc-900 dark:accent-zinc-100 rounded shrink-0"
+              />
+            </label>
           </div>
 
           <label className="flex items-center justify-between gap-4 p-5 cursor-pointer">

@@ -176,6 +176,7 @@ function setupIpcHandlers(): void {
   ipcMain.handle('desktop:sync-preferences', (_event, prefs: DesktopPreferencesSync) => {
     showOverlayAlways = prefs.showOverlayAlways;
     activeWhisperModel = prefs.whisperModel;
+    whisperManager?.setDualEngineEnabled(Boolean(prefs.dualEngineLive));
 
     hotkeyManager?.updateConfig({
       hotkeyMode: prefs.hotkeyMode,
