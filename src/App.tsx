@@ -26,7 +26,12 @@ import {
   ToneMode,
   VoiceSnippet,
 } from './types/dictation';
-import { countWords, formatDictationText, formatLivePreview } from './utils/formatter';
+import {
+  buildWhisperInitialPrompt,
+  countWords,
+  formatDictationText,
+  formatLivePreview,
+} from './utils/formatter';
 import {
   deriveNoteTitle,
   formatNoteElapsed,
@@ -388,6 +393,11 @@ export default function App() {
     [dictionary, preferences.removeFillers, preferences.smartRewrite, snippets]
   );
 
+  const whisperInitialPrompt = useMemo(
+    () => buildWhisperInitialPrompt(dictionary),
+    [dictionary]
+  );
+
   const engine = useDictationEngine({
     language: preferences.language,
     selectedDeviceId: preferences.selectedDeviceId,
@@ -398,6 +408,7 @@ export default function App() {
     warmMicEnabled: preferences.warmMicEnabled,
     soundCuesEnabled: preferences.soundCuesEnabled,
     noiseSuppressionMode: preferences.noiseSuppressionMode,
+    initialPrompt: whisperInitialPrompt,
     onLiveClause: handleLiveClause,
     onSessionComplete: handleSessionComplete,
   });

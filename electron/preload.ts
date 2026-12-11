@@ -22,7 +22,8 @@ export interface PearlflowDesktopAPI {
     samples: Float32Array,
     modelId: WhisperModelId,
     language: string,
-    priority?: TranscriptionPriority
+    priority?: TranscriptionPriority,
+    initialPrompt?: string
   ) => Promise<string>;
   pushOverlayState: (state: OverlayState) => void;
   sendOverlayAction: (
@@ -53,8 +54,8 @@ const api: PearlflowDesktopAPI = {
     ipcRenderer.invoke('desktop:inject-text', text, autoPaste),
   initWhisperModel: (modelId) => ipcRenderer.invoke('stt:init-model', modelId),
   getWhisperStatus: () => ipcRenderer.invoke('stt:get-status'),
-  transcribeAudio: (samples, modelId, language, priority = 'final') =>
-    ipcRenderer.invoke('stt:transcribe', samples, modelId, language, priority),
+  transcribeAudio: (samples, modelId, language, priority = 'final', initialPrompt) =>
+    ipcRenderer.invoke('stt:transcribe', samples, modelId, language, priority, initialPrompt),
   pushOverlayState: (state) => ipcRenderer.send('overlay:push-state', state),
   sendOverlayAction: (action) => ipcRenderer.send('overlay:action', action),
   setOverlayIgnoreMouseEvents: (ignore) =>

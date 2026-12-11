@@ -8,6 +8,7 @@ interface QueuedTask {
   priority: TranscriptionPriority;
   modelId: WhisperModelId;
   language: string;
+  initialPrompt?: string;
   audio: Float32Array;
   resolve: (value: string) => void;
   reject: (reason?: unknown) => void;
@@ -90,6 +91,7 @@ export class WhisperManager {
         audio: transferable,
         language: next.language,
         priority: next.priority,
+        initialPrompt: next.initialPrompt,
       },
       [transferable.buffer]
     );
@@ -183,7 +185,8 @@ export class WhisperManager {
     audio: Float32Array,
     modelId: WhisperModelId,
     language: string,
-    priority: TranscriptionPriority = 'final'
+    priority: TranscriptionPriority = 'final',
+    initialPrompt?: string
   ): Promise<string> {
     // Never pile up stale interim preview calls behind any active or queued job
     if (priority === 'interim' && (this.activeCall !== null || this.queuedTasks.length > 0)) {
@@ -212,6 +215,7 @@ export class WhisperManager {
         priority,
         modelId,
         language,
+        initialPrompt,
         audio,
         resolve,
         reject,

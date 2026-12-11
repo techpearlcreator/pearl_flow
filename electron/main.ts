@@ -240,13 +240,20 @@ function setupIpcHandlers(): void {
       samples: Float32Array,
       modelId: WhisperModelId,
       language: string,
-      priority: TranscriptionPriority = 'final'
+      priority: TranscriptionPriority = 'final',
+      initialPrompt?: string
     ) => {
       if (!whisperManager) {
         throw new Error('Whisper manager is not initialized');
       }
       const audio = samples instanceof Float32Array ? samples : new Float32Array(samples);
-      return whisperManager.transcribe(audio, modelId || activeWhisperModel, language, priority);
+      return whisperManager.transcribe(
+        audio,
+        modelId || activeWhisperModel,
+        language,
+        priority,
+        initialPrompt
+      );
     }
   );
 

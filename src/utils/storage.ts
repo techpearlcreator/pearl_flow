@@ -64,6 +64,12 @@ export const DEFAULT_PREFERENCES: StudioPreferences = {
 
 export const STARTER_DICTIONARY: Omit<DictionaryEntry, 'id'>[] = [
   { spokenTerm: 'pearl flow', replacement: 'Pearlflow', isEnabled: true },
+  { spokenTerm: 'fast api', replacement: 'FastAPI', isEnabled: true },
+  { spokenTerm: 'postman', replacement: 'Postman', isEnabled: true },
+  { spokenTerm: 'sql lite', replacement: 'SQLite', isEnabled: true },
+  { spokenTerm: 'nginx', replacement: 'Nginx', isEnabled: true },
+  { spokenTerm: 'docker', replacement: 'Docker', isEnabled: true },
+  { spokenTerm: 'jwt', replacement: 'JWT', isEnabled: true },
   { spokenTerm: 'tailwind css', replacement: 'Tailwind CSS', isEnabled: true },
   { spokenTerm: 'postgress', replacement: 'PostgreSQL', isEnabled: true },
   { spokenTerm: 'next js', replacement: 'Next.js', isEnabled: true },

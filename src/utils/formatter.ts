@@ -8,170 +8,34 @@ export interface FormatOptions {
   snippets: VoiceSnippet[];
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
+const DEFAULT_HOTWORDS = [
+  'Pearlflow',
+  'FastAPI',
+  'Postman',
+  'SQLite',
+  'Nginx',
+  'Docker',
+  'JWT',
+  'PostgreSQL',
+  'TypeScript',
+  'Next.js',
+  'GitHub',
+];
 
-function applyScratchCommands(text: string): string {
-  let out = text;
-  const scratchRegex = /\b(scratch that|undo last)\b[,.!?]?/i;
-
-  let guard = 0;
-  while (scratchRegex.test(out) && guard < 20) {
-    guard += 1;
-    const match = scratchRegex.exec(out);
-    if (!match) break;
-
-    const before = out.slice(0, match.index).replace(/[ \t]+$/, '');
-    const after = out.slice(match.index + match[0].length).replace(/^[ \t]+/, '');
-
-    // Roll back to the last sentence boundary, newline, or comma
-    const lastBreak = Math.max(
-      before.lastIndexOf('\n'),
-      before.lastIndexOf('.'),
-      before.lastIndexOf('!'),
-      before.lastIndexOf('?')
-    );
-
-    let trimmedBefore = '';
-    if (lastBreak >= 0) {
-      trimmedBefore = before.slice(0, lastBreak + 1);
-    } else {
-      const lastComma = before.lastIndexOf(',');
-      if (lastComma >= 0) {
-        trimmedBefore = before.slice(0, lastComma);
-      }
-    }
-
-    out = [trimmedBefore.trimEnd(), after.trimStart()].filter(Boolean).join(' ');
-  }
-
-  return out;
-}
+const BUILTIN_TECH_RULES: Array<[RegExp, string]> = [
+  [/\bfast[\s-]*api\b/gi, 'FastAPI'],
+  [/\bpostman\b/gi, 'Postman'],
+  [/\b(?:sq[\s-]*lite|sequel[\s-]*lite|sqlite)\b/gi, 'SQLite'],
+  [/\b(?:nginx|n[\s-]*jinx|engine[\s-]*x)\b/gi, 'Nginx'],
+  [/\bdocker\b/gi, 'Docker'],
+  [/\bjwt\b/gi, 'JWT'],
+];
 
 const WEEKDAYS_OR_MONTHS =
   /^(monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tomorrow|yesterday|morning|afternoon|evening|tonight|january|february|march|april|may|june|july|august|september|october|november|december)$/i;
 
 const NUMBER_WORD_RE =
   /^(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|\d+(?:[.:/]\d+)?)$/i;
-
-function shouldReplaceSingleEntity(prevWord: string, nextWord: string): boolean {
-  const cleanPrev = prevWord.replace(/[.,!?;:]+$/g, '');
-  const cleanNext = nextWord.replace(/[.,!?;:]+$/g, '');
-  if (!cleanPrev || !cleanNext) return false;
-  if (WEEKDAYS_OR_MONTHS.test(cleanPrev) && WEEKDAYS_OR_MONTHS.test(cleanNext)) return true;
-  if (NUMBER_WORD_RE.test(cleanPrev) && NUMBER_WORD_RE.test(cleanNext)) return true;
-  if (/^[A-Z][a-z]+$/.test(cleanPrev) && /^[A-Z][a-z]+$/.test(cleanNext)) return true;
-  return false;
-}
-
-/**
- * Offline self-correction and stutter cleanup:
- * - Resolves explicit spoken pivots across spaces, commas, or clause periods
- *   ("wait no", "wait, no", "no wait", "make that", "sorry no", "actually no", "i mean")
- * - Resolves compact entity swaps even when Whisper drops "wait"
- *   ("Tuesday no Thursday", "Tuesday. No, Thursday", "fifty, sorry, sixty")
- * - Collapses accidental single-word stutters ("I I think", "the the report")
- */
-function applySmartSelfCorrections(text: string): string {
-  let out = text;
-
-  // 1. Explicit pivot phrases (including when Whisper puts a comma/period before or inside "wait, no")
-  const pivotRegex =
-    /(?:[.,!]\s*|,\s*|\s+)(?:wait[,\s]+no|no[,\s]+wait|make\s+that|sorry[,\s]+no|actually[,\s]+no|or\s+rather|sorry[,\s]+i\s+mean|i\s+mean|wait[,\s]+make\s+(?:that|it)|actually[,\s]+make\s+(?:that|it))(?:[.,!]\s*|,\s*|\s+)/i;
-
-  let guard = 0;
-  while (pivotRegex.test(out) && guard < 15) {
-    guard += 1;
-    const match = pivotRegex.exec(out);
-    if (!match) break;
-
-    const beforeRaw = out.slice(0, match.index).replace(/[.,!?;:]+$/, '').trimEnd();
-    const afterRaw = out.slice(match.index + match[0].length).trimStart();
-    if (!afterRaw) {
-      out = beforeRaw;
-      break;
-    }
-
-    const beforeWords = beforeRaw.split(/\s+/);
-    const afterWords = afterRaw.split(/\s+/);
-    const prevLast = beforeWords[beforeWords.length - 1]?.replace(/[.,!?;:]+$/, '') ?? '';
-    const nextFirst = afterWords[0]?.replace(/[.,!?;:]+$/, '') ?? '';
-
-    if (shouldReplaceSingleEntity(prevLast, nextFirst) && beforeWords.length >= 2) {
-      const keptPrefix = beforeWords.slice(0, -1).join(' ');
-      out = `${keptPrefix} ${afterRaw}`;
-      continue;
-    }
-
-    const lastClauseBreak = Math.max(
-      beforeRaw.lastIndexOf('.'),
-      beforeRaw.lastIndexOf('!'),
-      beforeRaw.lastIndexOf('?'),
-      beforeRaw.lastIndexOf('\n')
-    );
-    const prefixBeforeClause =
-      lastClauseBreak >= 0 ? beforeRaw.slice(0, lastClauseBreak + 1).trimEnd() : '';
-    const activeClause =
-      lastClauseBreak >= 0 ? beforeRaw.slice(lastClauseBreak + 1).trimStart() : beforeRaw;
-
-    const clauseWords = activeClause.split(/\s+/);
-    const restartIdx = clauseWords.findIndex(
-      (w, idx) => idx > 0 && w.toLowerCase() === nextFirst.toLowerCase()
-    );
-    if (restartIdx >= 0 && afterWords.length >= 2) {
-      const preserved = clauseWords.slice(0, restartIdx).join(' ');
-      out = [prefixBeforeClause, preserved, afterRaw].filter(Boolean).join(' ');
-      continue;
-    }
-
-    const fallbackComma = beforeRaw.lastIndexOf(',');
-    const rollbackIdx = Math.max(lastClauseBreak, fallbackComma);
-    if (rollbackIdx >= 0 && lastClauseBreak === rollbackIdx) {
-      out = [beforeRaw.slice(0, rollbackIdx + 1).trimEnd(), afterRaw].filter(Boolean).join(' ');
-    } else if (fallbackComma > lastClauseBreak) {
-      out = [beforeRaw.slice(0, fallbackComma).trimEnd(), afterRaw].filter(Boolean).join(', ');
-    } else {
-      const keepLen = Math.max(0, beforeWords.length - 6);
-      out = [beforeWords.slice(0, keepLen).join(' '), afterRaw].filter(Boolean).join(' ');
-    }
-  }
-
-  // 2. Entity swaps with short pivots ("Tuesday no Thursday", "Tuesday. No, Thursday.", "fifty, sorry, sixty")
-  out = out.replace(
-    /\b([A-Za-z0-9]+(?:[:/.][A-Za-z0-9]+)?)(?:[.,]?\s+|\s+)(?:actually|sorry|no|instead)(?:[.,]?\s+|\s+)([A-Za-z0-9]+(?:[:/.][A-Za-z0-9]+)?)\b/gi,
-    (full, prevW: string, nextW: string) =>
-      shouldReplaceSingleEntity(prevW, nextW) ? nextW : full
-  );
-
-  // 3. Collapse unintentional spoken stutters ("I I think", "we we", "the the")
-  out = out.replace(/\b(i|we|you|they|the|a|an|to|in|on|is|are|for|and|but)\s+\1\b/gi, '$1');
-
-  return out.replace(/[ \t]{2,}/g, ' ').trim();
-}
-
-function stripFillers(text: string): string {
-  let out = text;
-  out = out.replace(/\b(um+|uh+|uhm+|er+|erm+|ah+)\b[ \t,]*/gi, ' ');
-  out = out.replace(/(?:^|,[ \t]*|[ \t]+)(you know|i mean)(?:[ \t]*,|[ \t]+|$)/gi, ' ');
-  out = out.replace(/,[ \t]*like[ \t]*,/gi, ', ');
-  out = out.replace(/^(like|so|actually|basically),?[ \t]+/i, '');
-  out = out.replace(/[ \t]{2,}/g, ' ').trim();
-  return out;
-}
-
-function applySnippets(text: string, snippets: VoiceSnippet[]): string {
-  const active = snippets
-    .filter((s) => s.isEnabled && s.triggerPhrase.trim().length > 0)
-    .sort((a, b) => b.triggerPhrase.length - a.triggerPhrase.length);
-
-  let out = text;
-  for (const snippet of active) {
-    const pattern = new RegExp(`\\b${escapeRegExp(snippet.triggerPhrase.trim())}\\b`, 'gi');
-    out = out.replace(pattern, snippet.expansionText);
-  }
-  return out;
-}
 
 const NON_DOMAIN_HOSTS = new Set([
   'a',
@@ -205,35 +69,38 @@ const SINGLE_TLD_RE =
 const MISHEARD_DOT_IN_RE =
   /([a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?)\s+dot\s+(?:i\s+can|inn)(?!\s+(?:see|do|get|make|go|help|find|tell|show|take|use|give|work|be|have|read|write|check|open|close|fix|add|run|understand|say|hear|remember|confirm))\b/gi;
 
-function normalizeSpokenDomains(text: string): string {
-  let out = text.replace(KNOWN_TLDS_RE, (full, host: string, sld: string, tld: string) => {
-    if (NON_DOMAIN_HOSTS.has(host.toLowerCase())) return full;
-    return `${host.toLowerCase()}.${sld.toLowerCase()}.${tld.toLowerCase()}`;
-  });
+const URL_OR_EMAIL_LINE_RE =
+  /^(?:https?:\/\/)?(?:[a-z0-9._-]+@)?[a-z0-9-]+(?:\.[a-z]{2,})+(?:\/\S*)?$/i;
 
-  out = out.replace(SINGLE_TLD_RE, (full, host: string, tld: string) => {
-    if (NON_DOMAIN_HOSTS.has(host.toLowerCase())) return full;
-    return `${host.toLowerCase()}.${tld.toLowerCase()}`;
-  });
+const SPOKEN_LIST_NUMBER_WORDS: Record<number, string[]> = {
+  1: ['one', 'first', '1'],
+  2: ['two', 'second', '2'],
+  3: ['three', 'third', '3'],
+  4: ['four', 'fourth', '4'],
+  5: ['five', 'fifth', '5'],
+  6: ['six', 'sixth', '6'],
+  7: ['seven', 'seventh', '7'],
+  8: ['eight', 'eighth', '8'],
+  9: ['nine', 'ninth', '9'],
+};
 
-  out = out.replace(MISHEARD_DOT_IN_RE, (full, host: string) => {
-    if (NON_DOMAIN_HOSTS.has(host.toLowerCase())) return full;
-    return `${host.toLowerCase()}.in`;
-  });
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
-  // Spoken email handles ("alex at gmail.com" / "alex at the rate now.in")
-  out = out.replace(
-    /\b([a-z0-9._-]+)\s+(?:at\s+the\s+rate|at)\s+([a-z0-9-]+(?:\.[a-z]{2,})+)\b/gi,
-    (_, user: string, domain: string) => `${user.toLowerCase()}@${domain.toLowerCase()}`
-  );
-
-  return out;
+function shouldReplaceSingleEntity(prevWord: string, nextWord: string): boolean {
+  const cleanPrev = prevWord.replace(/[.,!?;:]+$/g, '');
+  const cleanNext = nextWord.replace(/[.,!?;:]+$/g, '');
+  if (!cleanPrev || !cleanNext) return false;
+  if (WEEKDAYS_OR_MONTHS.test(cleanPrev) && WEEKDAYS_OR_MONTHS.test(cleanNext)) return true;
+  if (NUMBER_WORD_RE.test(cleanPrev) && NUMBER_WORD_RE.test(cleanNext)) return true;
+  if (/^[A-Z][a-z]+$/.test(cleanPrev) && /^[A-Z][a-z]+$/.test(cleanNext)) return true;
+  return false;
 }
 
 function toPhoneticSkeleton(raw: string): string {
   let s = raw.toLowerCase().replace(/[^a-z0-9]/g, '');
   if (!s) return '';
-  // Normalize common Indian-English & Whisper consonant/digraph substitutions
   s = s
     .replace(/ph/g, 'f')
     .replace(/gh/g, 'g')
@@ -288,37 +155,79 @@ function splitLeadingTrailingPunct(token: string): {
   return { lead: match[1], core: match[2], trail: match[3] };
 }
 
-function applyDictionary(text: string, dictionary: DictionaryEntry[]): string {
+/**
+ * Builds a concise vocabulary prompt string from active custom dictionary entries
+ * and starter engineering terms for Whisper initial_prompt biasing.
+ */
+export function buildWhisperInitialPrompt(dictionary: DictionaryEntry[] = []): string {
+  const seen = new Set<string>();
+  const terms: string[] = [];
+
+  for (const entry of dictionary) {
+    if (!entry.isEnabled) continue;
+    const term = entry.replacement.trim();
+    if (!term) continue;
+    const key = term.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      terms.push(term);
+    }
+  }
+
+  for (const fallback of DEFAULT_HOTWORDS) {
+    const key = fallback.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      terms.push(fallback);
+    }
+  }
+
+  const promptBody = terms.slice(0, 24).join(', ');
+  return promptBody ? `Vocabulary: ${promptBody}.` : '';
+}
+
+/**
+ * Stage 1: Deterministic vocabulary, built-in technical casing guards, and fuzzy phonetic
+ * custom-dictionary matching.
+ */
+export function applyDictionaryCasing(
+  text: string,
+  dictionary: DictionaryEntry[] = []
+): string {
+  let out = text;
+
+  // Built-in deterministic casing & compound technical term normalization
+  for (const [pattern, replacement] of BUILTIN_TECH_RULES) {
+    out = out.replace(pattern, replacement);
+  }
+
   const active = dictionary
     .filter((d) => d.isEnabled && (d.spokenTerm.trim().length > 0 || d.replacement.trim().length > 0))
     .map((d) => ({
       ...d,
-      spoken: (d.spokenTerm.trim() || d.replacement.trim()),
+      spoken: d.spokenTerm.trim() || d.replacement.trim(),
       target: d.replacement.trim(),
     }))
     .filter((d) => d.spoken.length > 0 && d.target.length > 0)
     .sort((a, b) => b.spoken.length - a.spoken.length);
 
-  let out = text;
-  // Pass 1: exact word-boundary replacements
+  // Exact word-boundary dictionary replacements
   for (const entry of active) {
     const pattern = new RegExp(`\\b${escapeRegExp(entry.spoken)}\\b`, 'gi');
     out = out.replace(pattern, entry.target);
   }
 
-  // Pass 2: fuzzy phonetic window matching for multi-syllable brands/proper nouns (>= 6 chars)
-  const fuzzyTargets = active
-    .flatMap((entry) => {
-      const candidates = [entry.spoken, entry.target];
-      return candidates
-        .map((c) => {
-          const compact = c.toLowerCase().replace(/[^a-z0-9]/g, '');
-          const skeleton = toPhoneticSkeleton(c);
-          const wordCount = c.trim().split(/\s+/).length;
-          return { compact, skeleton, wordCount, replacement: entry.target };
-        })
-        .filter((item) => item.compact.length >= 6 && item.skeleton.length >= 5);
-    });
+  // Fuzzy phonetic window matching for multi-syllable brand names & custom nouns
+  const fuzzyTargets = active.flatMap((entry) =>
+    [entry.spoken, entry.target]
+      .map((candidate) => ({
+        compact: candidate.toLowerCase().replace(/[^a-z0-9]/g, ''),
+        skeleton: toPhoneticSkeleton(candidate),
+        wordCount: candidate.trim().split(/\s+/).length,
+        replacement: entry.target,
+      }))
+      .filter((item) => item.compact.length >= 6 && item.skeleton.length >= 5)
+  );
 
   if (fuzzyTargets.length === 0) return out;
 
@@ -398,6 +307,371 @@ function applyDictionary(text: string, dictionary: DictionaryEntry[]): string {
   return replaced.join(' ');
 }
 
+function rollbackBeforeScratch(before: string): string {
+  const cleaned = before.replace(/[—–\-.,!?;:\s]+$/, '');
+  if (!cleaned) return '';
+  const lastBreak = Math.max(
+    cleaned.lastIndexOf('\n'),
+    cleaned.lastIndexOf('.'),
+    cleaned.lastIndexOf('!'),
+    cleaned.lastIndexOf('?')
+  );
+  if (lastBreak >= 0) {
+    return cleaned.slice(0, lastBreak + 1).trimEnd();
+  }
+  const lastComma = cleaned.lastIndexOf(',');
+  if (lastComma >= 0) {
+    return cleaned.slice(0, lastComma).trimEnd();
+  }
+  return '';
+}
+
+/**
+ * Stage 2: Offline self-correction, scratch-that rollback, and stutter cleanup.
+ * Supports pivots delimited by em-dashes (—), en-dashes (–), hyphens (-), commas, periods, or whitespace,
+ * and resolves clause restarts case-insensitively starting from token index 0.
+ */
+export function applySmartSelfCorrections(text: string): string {
+  let out = text;
+
+  const sepBefore = '(?:[—–\\-.,!;]\\s*|\\s+)';
+  const sepAfter = '(?:\\s*[—–\\-.,!;]\\s*|\\s+|$)';
+  // Require explicit multi-word phrases, OR mid-clause dash/comma framing around bare "actually"/"sorry"
+  const strongPivots =
+    '(?:wait[\\s,]+no|no[\\s,]+wait|sorry[\\s,]+no|actually[\\s,]+no)(?:[\\s,]+make\\s+(?:that|it))?|make\\s+that|or\\s+rather|sorry[\\s,]+i\\s+mean|i\\s+mean|wait[\\s,]+make\\s+(?:that|it)|actually[\\s,]+make\\s+(?:that|it)|scratch\\s+that|undo\\s+last|cancel\\s+that';
+  const framedSinglePivots =
+    '(?:[—–\\-,;]\\s*(?:actually|sorry)(?:\\s*,\\s*|\\s+))|(?:\\s+(?:actually|sorry)\\s*,\\s*)';
+
+  const pivotRegex = new RegExp(
+    `(?:${sepBefore}(?:${strongPivots})${sepAfter})|(?:${framedSinglePivots})`,
+    'i'
+  );
+
+  let guard = 0;
+  while (pivotRegex.test(out) && guard < 15) {
+    guard += 1;
+    const match = pivotRegex.exec(out);
+    if (!match) break;
+
+    const pivotText = match[0].toLowerCase();
+    const isScratch = /\b(scratch\s+that|undo\s+last|cancel\s+that)\b/i.test(pivotText);
+    const beforeRaw = out.slice(0, match.index).replace(/[—–\-.,!?;:\s]+$/, '').trimEnd();
+    const afterRaw = out.slice(match.index + match[0].length).replace(/^[—–\-,\s]+/, '').trimStart();
+
+    if (isScratch) {
+      const rolled = rollbackBeforeScratch(beforeRaw);
+      out = [rolled, afterRaw].filter(Boolean).join(' ');
+      continue;
+    }
+
+    if (!afterRaw) {
+      out = beforeRaw;
+      break;
+    }
+
+    const beforeWords = beforeRaw ? beforeRaw.split(/\s+/) : [];
+    const afterWords = afterRaw.split(/\s+/);
+    const prevLast = beforeWords[beforeWords.length - 1]?.replace(/[.,!?;:—–\-]+$/, '') ?? '';
+    const nextFirst = afterWords[0]?.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '') ?? '';
+
+    if (shouldReplaceSingleEntity(prevLast, nextFirst) && beforeWords.length >= 2) {
+      const keptPrefix = beforeWords.slice(0, -1).join(' ');
+      out = `${keptPrefix} ${afterRaw}`;
+      continue;
+    }
+
+    const lastClauseBreak = Math.max(
+      beforeRaw.lastIndexOf('.'),
+      beforeRaw.lastIndexOf('!'),
+      beforeRaw.lastIndexOf('?'),
+      beforeRaw.lastIndexOf('\n')
+    );
+    const prefixBeforeClause =
+      lastClauseBreak >= 0 ? beforeRaw.slice(0, lastClauseBreak + 1).trimEnd() : '';
+    const activeClause =
+      lastClauseBreak >= 0 ? beforeRaw.slice(lastClauseBreak + 1).trimStart() : beforeRaw;
+
+    const clauseWords = activeClause ? activeClause.split(/\s+/) : [];
+    let restartIdx = -1;
+    for (let idx = clauseWords.length - 1; idx >= 0; idx -= 1) {
+      const wClean = clauseWords[idx].replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '').toLowerCase();
+      if (wClean && wClean === nextFirst.toLowerCase()) {
+        restartIdx = idx;
+        break;
+      }
+    }
+
+    if (restartIdx >= 0 && afterWords.length >= 2) {
+      const preserved = clauseWords.slice(0, restartIdx).join(' ');
+      out = [prefixBeforeClause, preserved, afterRaw].filter(Boolean).join(' ');
+      continue;
+    }
+
+    const fallbackComma = beforeRaw.lastIndexOf(',');
+    const rollbackIdx = Math.max(lastClauseBreak, fallbackComma);
+    if (rollbackIdx >= 0 && lastClauseBreak === rollbackIdx) {
+      out = [beforeRaw.slice(0, rollbackIdx + 1).trimEnd(), afterRaw].filter(Boolean).join(' ');
+    } else if (fallbackComma > lastClauseBreak) {
+      out = [beforeRaw.slice(0, fallbackComma).trimEnd(), afterRaw].filter(Boolean).join(', ');
+    } else if (prefixBeforeClause) {
+      out = [prefixBeforeClause, afterRaw].filter(Boolean).join(' ');
+    } else if (beforeWords.length <= 8) {
+      out = afterRaw;
+    } else {
+      const keepLen = Math.max(0, beforeWords.length - 6);
+      out = [beforeWords.slice(0, keepLen).join(' '), afterRaw].filter(Boolean).join(' ');
+    }
+  }
+
+  // Inline entity swaps without explicit dash/comma ("Tuesday no Thursday", "50 sorry 60")
+  out = out.replace(
+    /\b([A-Za-z0-9]+(?:[:/.][A-Za-z0-9]+)?)(?:[.,]?\s+|\s+)(?:actually|sorry|no|instead)(?:[.,]?\s+|\s+)([A-Za-z0-9]+(?:[:/.][A-Za-z0-9]+)?)\b/gi,
+    (full, prevW: string, nextW: string) =>
+      shouldReplaceSingleEntity(prevW, nextW) ? nextW : full
+  );
+
+  // Collapse unintentional single-word stutters ("I I think", "the the report")
+  out = out.replace(/\b(i|we|you|they|the|a|an|to|in|on|is|are|for|and|but)\s+\1\b/gi, '$1');
+
+  return out.replace(/[ \t]{2,}/g, ' ').trim();
+}
+
+function capitalizeSentences(text: string): string {
+  const lines = text.split('\n');
+  const formattedLines = lines.map((line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return '';
+    if (URL_OR_EMAIL_LINE_RE.test(trimmed)) {
+      return trimmed;
+    }
+
+    let result = trimmed.replace(/^(•\s*)?([a-z])/, (_, bullet: string | undefined, c: string) => {
+      return `${bullet ?? ''}${c.toUpperCase()}`;
+    });
+    result = result.replace(
+      /([.!?]\s+)([a-z])/g,
+      (_, punct: string, c: string) => `${punct}${c.toUpperCase()}`
+    );
+    result = result.replace(/\bi\b/g, 'I');
+    result = result.replace(/\bi'm\b/gi, "I'm");
+    result = result.replace(/\bi've\b/gi, "I've");
+    result = result.replace(/\bi'll\b/gi, "I'll");
+    result = result.replace(/\bi'd\b/gi, "I'd");
+    return result;
+  });
+
+  return formattedLines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/**
+ * Stage 3: Removes vocal fillers, inline discourse "like"/"you know", and leading hedge openers,
+ * collapses orphaned/dangling commas, and restores clean sentence capitalization.
+ */
+export function cleanFillersAndPunctuation(text: string, removeFillers = true): string {
+  let out = text;
+
+  if (removeFillers) {
+    // 1. Strip vocal fillers (with any trailing comma) and trim leading whitespace
+    out = out.replace(/\b(um+|uh+|uhm+|er+|erm+|ah+)\b[ \t,]*/gi, ' ').trimStart();
+
+    // 2. Strip comma-bracketed inline discourse fillers (", like," -> " ") so no dangling comma stays
+    out = out.replace(/[ \t]*,[ \t]*(?:like|you\s+know|i\s+mean|basically)[ \t]*,[ \t]*/gi, ' ');
+    out = out.replace(/(?:^|[ \t]+)(?:you\s+know|i\s+mean)(?:[ \t]*,|[ \t]+|$)/gi, ' ').trimStart();
+
+    // 3. Repeatedly strip leading hedge openers at start of text or new sentence
+    let prev = '';
+    let pass = 0;
+    while (out !== prev && pass < 4) {
+      prev = out;
+      pass += 1;
+      out = out
+        .replace(
+          /(^|[.!?]\s+|\n)[ \t]*(?:so,?\s+)?i\s+was\s+(?:just\s+)?thinking(?:\s*,[ \t]*|[ \t]+(?=(?:we|i|you|they|he|she|it|maybe|probably|perhaps|this|that|there)\b))/gi,
+          '$1'
+        )
+        .replace(
+          /(^|[.!?]\s+|\n)[ \t]*(?:so|well|basically|actually|honestly|literally|like|you\s+know|i\s+mean)\s*,[ \t]*/gi,
+          '$1'
+        )
+        .trimStart();
+    }
+  }
+
+  // 4. Clean orphaned, repeated, or misplaced punctuation left after removals
+  out = out
+    .replace(/[ \t]*,[ \t]*(?:,[ \t]*)+/g, ', ')
+    .replace(/(^|[.!?]\s+|\n)[,;:—–\-]+\s*/g, '$1')
+    .replace(/[ \t]+([.,!?;:])/g, '$1')
+    .replace(/[ \t]*,\s*([.!?])/g, '$1')
+    .replace(/([,!?;])(?=[^\s\n"'”)\d])/g, '$1 ')
+    .replace(/(:)([^\s\n"'”)/\\0-9])/g, '$1 $2')
+    .replace(/(\.)(?=[A-Z])/g, '$1 ')
+    .replace(/\n[ \t]+/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+
+  return capitalizeSentences(out);
+}
+
+/**
+ * Stage 4: Formats spoken currency amounts ("1500 dollars" -> "$1,500", "2500 rupees" -> "₹2,500")
+ * with comma-grouped thousands and optional decimals.
+ */
+export function formatCurrencyAndNumbers(text: string): string {
+  let out = text.replace(
+    /\$?\b(\d{1,3}(?:,\d{3})*|\d+)(\.\d{1,2})?\s+dollars?\b/gi,
+    (_, intPart: string, decPart: string | undefined) => {
+      const normalized = Number(intPart.replace(/,/g, ''));
+      const formatted = Number.isFinite(normalized)
+        ? normalized.toLocaleString('en-US')
+        : intPart;
+      return `$${formatted}${decPart ?? ''}`;
+    }
+  );
+
+  out = out.replace(
+    /₹?\b(\d{1,3}(?:,\d{3})*|\d+)(\.\d{1,2})?\s+(?:rupees?|inr)\b/gi,
+    (_, intPart: string, decPart: string | undefined) => {
+      const normalized = Number(intPart.replace(/,/g, ''));
+      const formatted = Number.isFinite(normalized)
+        ? normalized.toLocaleString('en-IN')
+        : intPart;
+      return `₹${formatted}${decPart ?? ''}`;
+    }
+  );
+
+  return out;
+}
+
+function capitalizeListItem(item: string): string {
+  const cleaned = item.replace(/^[\s,;:.\-–—]+|[\s,;]+$/g, '').replace(/\.$/, '').trim();
+  if (!cleaned) return '';
+  if (URL_OR_EMAIL_LINE_RE.test(cleaned)) return cleaned;
+  return cleaned.replace(/^([a-z])/, (_, c: string) => c.toUpperCase());
+}
+
+/**
+ * Stage 5: Detects inline spoken numbered lists with >= 2 sequential markers
+ * ("one, ...; two, ...; three, ..." or "first, ... second, ...") and formats them
+ * as clean numbered lines while preserving any lead-in header.
+ */
+export function formatSpokenLists(text: string): string {
+  const wordAlternation = Object.entries(SPOKEN_LIST_NUMBER_WORDS)
+    .flatMap(([num, words]) => words.map((w) => ({ num: Number(num), w })))
+    .map((entry) => entry.w)
+    .join('|');
+
+  // Markers must sit at start of string or right after ":", ";", ".", "!", "?", or newline,
+  // and be followed immediately by ",", ".", ":", or ")" + whitespace.
+  const markerRe = new RegExp(
+    `(?:^|([:;?!\\n]|\\.))\\s*(${wordAlternation})[.,:)]\\s+`,
+    'gi'
+  );
+
+  const rawMatches: Array<{
+    num: number;
+    markerStart: number;
+    leadBoundaryEnd: number;
+    contentStart: number;
+    boundaryChar: string;
+  }> = [];
+
+  let m: RegExpExecArray | null;
+  while ((m = markerRe.exec(text)) !== null) {
+    const boundaryChar = m[1] ?? '';
+    const token = m[2].toLowerCase();
+    const matchedEntry = Object.entries(SPOKEN_LIST_NUMBER_WORDS).find(([, forms]) =>
+      forms.includes(token)
+    );
+    if (!matchedEntry) continue;
+
+    const num = Number(matchedEntry[0]);
+    const boundaryEnd = boundaryChar ? m.index + boundaryChar.length : m.index;
+    rawMatches.push({
+      num,
+      markerStart: m.index,
+      leadBoundaryEnd: boundaryEnd,
+      contentStart: m.index + m[0].length,
+      boundaryChar,
+    });
+  }
+
+  // Find a contiguous run starting at 1 -> 2 (-> 3 -> ...)
+  const startIdx = rawMatches.findIndex((item) => item.num === 1);
+  if (startIdx < 0) return text;
+
+  const sequence: typeof rawMatches = [rawMatches[startIdx]];
+  let expectedNext = 2;
+  for (let i = startIdx + 1; i < rawMatches.length && expectedNext <= 9; i += 1) {
+    if (rawMatches[i].num === expectedNext) {
+      sequence.push(rawMatches[i]);
+      expectedNext += 1;
+    }
+  }
+
+  // Must contain at least 2 sequential list items so normal "one," usage is untouched
+  if (sequence.length < 2) {
+    return text;
+  }
+
+  const header = text.slice(0, sequence[0].leadBoundaryEnd).trim();
+  const formattedItems: string[] = [];
+
+  for (let i = 0; i < sequence.length; i += 1) {
+    const start = sequence[i].contentStart;
+    const end = i + 1 < sequence.length ? sequence[i + 1].markerStart : text.length;
+    const rawItem = text.slice(start, end);
+    const cleaned = capitalizeListItem(rawItem);
+    if (cleaned) {
+      formattedItems.push(`${i + 1}. ${cleaned}`);
+    }
+  }
+
+  if (formattedItems.length < 2) {
+    return text;
+  }
+
+  return header ? `${header}\n${formattedItems.join('\n')}` : formattedItems.join('\n');
+}
+
+function applySnippets(text: string, snippets: VoiceSnippet[]): string {
+  const active = snippets
+    .filter((s) => s.isEnabled && s.triggerPhrase.trim().length > 0)
+    .sort((a, b) => b.triggerPhrase.length - a.triggerPhrase.length);
+
+  let out = text;
+  for (const snippet of active) {
+    const pattern = new RegExp(`\\b${escapeRegExp(snippet.triggerPhrase.trim())}\\b`, 'gi');
+    out = out.replace(pattern, snippet.expansionText);
+  }
+  return out;
+}
+
+function normalizeSpokenDomains(text: string): string {
+  let out = text.replace(KNOWN_TLDS_RE, (full, host: string, sld: string, tld: string) => {
+    if (NON_DOMAIN_HOSTS.has(host.toLowerCase())) return full;
+    return `${host.toLowerCase()}.${sld.toLowerCase()}.${tld.toLowerCase()}`;
+  });
+
+  out = out.replace(SINGLE_TLD_RE, (full, host: string, tld: string) => {
+    if (NON_DOMAIN_HOSTS.has(host.toLowerCase())) return full;
+    return `${host.toLowerCase()}.${tld.toLowerCase()}`;
+  });
+
+  out = out.replace(MISHEARD_DOT_IN_RE, (full, host: string) => {
+    if (NON_DOMAIN_HOSTS.has(host.toLowerCase())) return full;
+    return `${host.toLowerCase()}.in`;
+  });
+
+  out = out.replace(
+    /\b([a-z0-9._-]+)\s+(?:at\s+the\s+rate|at)\s+([a-z0-9-]+(?:\.[a-z]{2,})+)\b/gi,
+    (_, user: string, domain: string) => `${user.toLowerCase()}@${domain.toLowerCase()}`
+  );
+
+  return out;
+}
+
 function applySpokenPunctuationAndCommands(text: string): string {
   return normalizeSpokenDomains(text)
     .replace(/[ \t]*\b(move to next paragraph|next paragraph|new paragraph)\b[ \t]*/gi, '\n\n')
@@ -423,39 +697,10 @@ function applySpokenPunctuationAndCommands(text: string): string {
     .replace(/[ \t]{2,}/g, ' ');
 }
 
-function capitalizeSentences(text: string): string {
-  const lines = text.split('\n');
-  const formattedLines = lines.map((line) => {
-    const trimmed = line.trim();
-    if (!trimmed) return '';
-    if (/^(?:https?:\/\/)?(?:[a-z0-9._-]+@)?[a-z0-9-]+(?:\.[a-z]{2,})+(?:\/\S*)?$/i.test(trimmed)) {
-      return trimmed;
-    }
-
-    // Capitalize first letter after optional bullet prefix
-    let result = trimmed.replace(/^(•\s*)?([a-z])/, (_, bullet: string | undefined, c: string) => {
-      return `${bullet ?? ''}${c.toUpperCase()}`;
-    });
-    result = result.replace(
-      /([.!?]\s+)([a-z])/g,
-      (_, punct: string, c: string) => `${punct}${c.toUpperCase()}`
-    );
-    result = result.replace(/\bi\b/g, 'I');
-    result = result.replace(/\bi'm\b/gi, "I'm");
-    result = result.replace(/\bi've\b/gi, "I've");
-    result = result.replace(/\bi'll\b/gi, "I'll");
-    result = result.replace(/\bi'd\b/gi, "I'd");
-    return result;
-  });
-
-  return formattedLines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
-}
-
 function ensureTerminalPunctuation(text: string): string {
   const trimmed = text.trim();
   if (!trimmed) return '';
-  // Do not append a trailing dot when dictating a standalone URL or email address
-  if (/^(?:[a-z0-9._-]+@)?[a-z0-9-]+(?:\.[a-z]{2,})+$/i.test(trimmed)) {
+  if (URL_OR_EMAIL_LINE_RE.test(trimmed)) {
     return trimmed;
   }
   if (/[.!?…,:;"]$/.test(trimmed)) return trimmed;
@@ -595,55 +840,65 @@ function formatAsCode(text: string): string {
   return out.replace(/[ \t]{2,}/g, ' ').trim();
 }
 
+function runPostProcessingPipeline(rawText: string, options: FormatOptions): string {
+  // Expand snippets first so downstream stages clean and format them uniformly
+  let working = applySnippets(rawText, options.snippets);
+
+  // 1. Dictionary & technical casing pass
+  working = applyDictionaryCasing(working, options.dictionary);
+
+  // 2. Self-correction & clause-restart resolution
+  if (options.smartRewrite !== false) {
+    working = applySmartSelfCorrections(working);
+  }
+
+  // 3. Filler removal & punctuation hygiene
+  working = cleanFillersAndPunctuation(working, options.removeFillers);
+
+  // 4. Currency & number formatting
+  working = formatCurrencyAndNumbers(working);
+
+  return working;
+}
+
 export function formatLivePreview(rawText: string, options: FormatOptions): string {
   const trimmed = rawText.trim();
   if (!trimmed) return '';
 
-  let working = applyScratchCommands(trimmed);
-  if (options.smartRewrite !== false) {
-    working = applySmartSelfCorrections(working);
-  }
-  if (options.removeFillers) {
-    working = stripFillers(working);
-  }
-  working = applySnippets(working, options.snippets);
-  working = applyDictionary(working, options.dictionary);
+  const working = runPostProcessingPipeline(trimmed, options);
+  if (!working) return '';
 
   if (options.toneMode === 'code') {
     return formatAsCode(working);
   }
 
-  return capitalizeSentences(applySpokenPunctuationAndCommands(working));
+  const punctuated = capitalizeSentences(applySpokenPunctuationAndCommands(working));
+  return formatSpokenLists(punctuated);
 }
 
 export function formatDictationText(rawText: string, options: FormatOptions): string {
   const trimmed = rawText.trim();
   if (!trimmed) return '';
 
-  let working = applyScratchCommands(trimmed);
-
-  if (options.smartRewrite !== false) {
-    working = applySmartSelfCorrections(working);
-  }
-
-  if (options.removeFillers) {
-    working = stripFillers(working);
-  }
-
-  working = applySnippets(working, options.snippets);
-  working = applyDictionary(working, options.dictionary);
+  const working = runPostProcessingPipeline(trimmed, options);
+  if (!working) return '';
 
   switch (options.toneMode) {
     case 'email':
-      return formatAsEmail(working);
+      return formatSpokenLists(formatAsEmail(working));
     case 'chat':
-      return formatAsChat(working);
+      return formatSpokenLists(formatAsChat(working));
     case 'code':
       return formatAsCode(working);
     case 'clean':
     default: {
       const punctuated = capitalizeSentences(applySpokenPunctuationAndCommands(working));
-      return ensureTerminalPunctuation(punctuated);
+      const formattedList = formatSpokenLists(punctuated);
+      // Do not append a period after a multi-line formatted list
+      if (formattedList !== punctuated) {
+        return formattedList;
+      }
+      return ensureTerminalPunctuation(formattedList);
     }
   }
 }

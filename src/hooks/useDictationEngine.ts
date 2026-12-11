@@ -87,6 +87,7 @@ interface UseDictationEngineOptions {
   warmMicEnabled: boolean;
   soundCuesEnabled: boolean;
   noiseSuppressionMode: boolean;
+  initialPrompt?: string;
   onLiveClause?: (clauseText: string, elapsedMs: number, speaker: NoteSpeaker) => void;
   onSessionComplete: (
     rawText: string,
@@ -304,6 +305,7 @@ export function useDictationEngine({
   warmMicEnabled,
   soundCuesEnabled,
   noiseSuppressionMode,
+  initialPrompt,
   onLiveClause,
   onSessionComplete,
 }: UseDictationEngineOptions) {
@@ -374,6 +376,8 @@ export function useDictationEngine({
   languageRef.current = language;
   const warmMicEnabledRef = useRef(warmMicEnabled);
   warmMicEnabledRef.current = warmMicEnabled;
+  const initialPromptRef = useRef(initialPrompt);
+  initialPromptRef.current = initialPrompt;
 
   // Accumulated transcripts across continuous restarts (Web Speech API)
   const committedSessionRef = useRef<string>('');
@@ -526,7 +530,8 @@ export function useDictationEngine({
             clausePcm,
             modelToUse,
             langToUse,
-            'chunk'
+            'chunk',
+            initialPromptRef.current
           );
           if (activeSessionIdRef.current !== sessionId) return;
           const cleaned = chunkText.trim();
@@ -962,7 +967,8 @@ export function useDictationEngine({
             tail.pcm,
             whisperModel,
             language,
-            'final'
+            'final',
+            initialPromptRef.current
           );
           if (activeSessionIdRef.current !== sessionId) return;
           const cleaned = tailText.trim();
@@ -1189,7 +1195,8 @@ export function useDictationEngine({
               snapshot,
               whisperModel,
               language,
-              'interim'
+              'interim',
+              initialPromptRef.current
             );
             if (isRecordingRef.current && partial.trim()) {
               setSessionRawText(

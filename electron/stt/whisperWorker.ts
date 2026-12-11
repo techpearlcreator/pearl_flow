@@ -12,6 +12,7 @@ interface WorkerRequest {
   audio?: Float32Array;
   language?: string;
   priority?: TranscriptionPriority;
+  initialPrompt?: string;
 }
 
 interface ProgressPayload {
@@ -175,6 +176,74 @@ async function ensureModel(
   }
 }
 
+async function transcribeWithOptionalPrompt(
+  pipe: AutomaticSpeechRecognitionPipeline,
+  processed: Float32Array,
+  genOptions: Record<string, unknown>,
+  initialPrompt?: string
+): Promise<string> {
+  const promptText = initialPrompt?.trim();
+  const pipeAny = pipe as unknown as {
+    tokenizer?: {
+      convert_tokens_to_ids?: (tok: string) => number | undefined;
+      encode?: (text: string, opts?: { add_special_tokens?: boolean }) => number[];
+      decode?: (ids: Array<number | bigint>, opts?: { skip_special_tokens?: boolean }) => string;
+      unk_token_id?: number;
+    };
+    processor?: (audio: Float32Array) => Promise<{ input_features: unknown }>;
+    model?: {
+      config?: { model_type?: string };
+      _prepare_generation_config?: (cfg: null, opts: Record<string, unknown>) => Record<string, unknown>;
+      _retrieve_init_tokens?: (cfg: Record<string, unknown>) => number[];
+      generate?: (opts: Record<string, unknown>) => Promise<Array<{ tolist: () => Array<number | bigint> }>>;
+    };
+  };
+
+  // Inject initial_prompt tokens via Whisper <|startofprev|> when supported on single-window clips
+  if (
+    promptText &&
+    !genOptions.chunk_length_s &&
+    pipeAny.model?.config?.model_type === 'whisper' &&
+    pipeAny.tokenizer?.convert_tokens_to_ids &&
+    pipeAny.tokenizer.encode &&
+    pipeAny.tokenizer.decode &&
+    pipeAny.processor &&
+    pipeAny.model._prepare_generation_config &&
+    pipeAny.model._retrieve_init_tokens &&
+    pipeAny.model.generate
+  ) {
+    try {
+      const prevId = pipeAny.tokenizer.convert_tokens_to_ids('<|startofprev|>');
+      if (
+        typeof prevId === 'number' &&
+        prevId >= 0 &&
+        prevId !== pipeAny.tokenizer.unk_token_id
+      ) {
+        const promptIds = pipeAny.tokenizer.encode(promptText, { add_special_tokens: false });
+        if (Array.isArray(promptIds) && promptIds.length > 0) {
+          const genCfg = pipeAny.model._prepare_generation_config(null, genOptions);
+          const baseInit = pipeAny.model._retrieve_init_tokens(genCfg);
+          const decoderInitIds = [prevId, ...promptIds.slice(0, 80), ...baseInit];
+          const feature = await pipeAny.processor(processed);
+          const generated = await pipeAny.model.generate({
+            inputs: feature.input_features,
+            ...genOptions,
+            decoder_input_ids: decoderInitIds,
+          });
+          const rawTokens = generated?.[0]?.tolist?.() ?? [];
+          const newTokens = rawTokens.slice(decoderInitIds.length);
+          return pipeAny.tokenizer.decode(newTokens, { skip_special_tokens: true });
+        }
+      }
+    } catch {
+      // Fall back cleanly to standard pipeline invocation below
+    }
+  }
+
+  const output = await pipe(processed, genOptions);
+  return Array.isArray(output) ? output.map((item) => item.text).join(' ') : output.text;
+}
+
 parentPort?.on('message', async (req: WorkerRequest) => {
   try {
     if (req.type === 'init') {
@@ -200,16 +269,19 @@ parentPort?.on('message', async (req: WorkerRequest) => {
       const whisperLang = WHISPER_LANG_MAP[langCode] ?? langCode;
       const needsChunking = processed.length > WHISPER_SAMPLE_RATE * 28;
 
-      const output = await pipe(processed, {
+      const genOptions: Record<string, unknown> = {
         ...(isEnglishOnly ? {} : { language: whisperLang, task: 'transcribe' }),
         num_beams: req.priority === 'interim' ? 1 : req.priority === 'final' ? 3 : 2,
         no_repeat_ngram_size: 3,
         ...(needsChunking ? { chunk_length_s: 24, stride_length_s: 4 } : {}),
-      });
+      };
 
-      const rawText = Array.isArray(output)
-        ? output.map((item) => item.text).join(' ')
-        : output.text;
+      const rawText = await transcribeWithOptionalPrompt(
+        pipe,
+        processed,
+        genOptions,
+        req.priority === 'interim' ? undefined : req.initialPrompt
+      );
 
       parentPort?.postMessage({
         id: req.id,
