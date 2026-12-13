@@ -8,12 +8,15 @@ import {
 } from 'motion/react';
 import {
   ArrowUpRight,
+  BookOpen,
   Check,
+  CheckCircle2,
   Copy,
   Cpu,
   Download,
   Eye,
   ExternalLink,
+  HelpCircle,
   Keyboard,
   Languages,
   Linkedin,
@@ -23,6 +26,7 @@ import {
   Mic,
   MicOff,
   Moon,
+  NotebookPen,
   Share2,
   ShieldCheck,
   Sparkles,
@@ -39,6 +43,16 @@ import { formatDictationText } from '../utils/formatter';
 import { playDictationStartCue, playDictationStopCue } from '../utils/soundCues';
 import { STARTER_DICTIONARY, STARTER_SNIPPETS } from '../utils/storage';
 import { AcousticCanvas } from './AcousticCanvas';
+import {
+  APP_AUTO_TONES,
+  GUIDE_FAQ,
+  GUIDE_MODELS,
+  GUIDE_TABS,
+  GUIDE_VOICE_COMMANDS,
+  type GuideTabId,
+  SETUP_STEPS,
+  TRIGGER_MODES,
+} from './guideData';
 import { SpotlightCard } from './SpotlightCard';
 
 type SimAppId = 'antigravity' | 'tanglish' | 'gmail' | 'slack' | 'terminal';
@@ -264,6 +278,7 @@ export const ShowcaseApp: React.FC = () => {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [logoReplayKey, setLogoReplayKey] = useState(0);
   const [selectedFlavor, setSelectedFlavor] = useState<DownloadFlavor>('installer');
+  const [activeGuideTab, setActiveGuideTab] = useState<GuideTabId>('setup');
   const [downloadToast, setDownloadToast] = useState<string | null>(null);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [shareToast, setShareToast] = useState<string | null>(null);
@@ -749,6 +764,9 @@ export const ShowcaseApp: React.FC = () => {
             </a>
             <a href="#features" className="hover:text-zinc-950 dark:hover:text-white transition-colors">
               Tamil &amp; Offline
+            </a>
+            <a href="#guide" className="hover:text-zinc-950 dark:hover:text-white transition-colors">
+              Guide
             </a>
             <a href="#download" className="hover:text-zinc-950 dark:hover:text-white transition-colors">
               Download
@@ -1239,6 +1257,273 @@ export const ShowcaseApp: React.FC = () => {
                 </SpotlightCard>
               );
             })}
+          </div>
+        </section>
+
+        {/* Interactive Complete User Guide */}
+        <section id="guide" className="mx-auto max-w-6xl px-6 py-14">
+          <div className="rounded-3xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121317] p-6 sm:p-10 space-y-8 shadow-sm dark:shadow-2xl">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+              <div className="space-y-2 max-w-2xl">
+                <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                  <BookOpen className="h-3.5 w-3.5" />
+                  <span>Complete App Guide · v1.1.0</span>
+                </div>
+                <h2 className="font-display text-2xl sm:text-4xl font-semibold tracking-tight text-zinc-950 dark:text-white">
+                  Master Pearlflow in 5 minutes
+                </h2>
+                <p className="text-sm sm:text-base text-zinc-600 dark:text-zinc-400">
+                  Step-by-step walkthrough covering offline setup, global hotkeys, Tamil / Tanglish translation, bot-free Note Taker, and troubleshooting.
+                </p>
+              </div>
+
+              <a
+                href={`${GITHUB_REPO_URL}/blob/main/USER_GUIDE.md`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 dark:border-white/12 bg-zinc-50 dark:bg-[#0B0C0E] px-4 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition-colors self-start md:self-auto"
+              >
+                <span>Open USER_GUIDE.md</span>
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </a>
+            </div>
+
+            {/* Clean Google-Style Interactive Guide Tabs */}
+            <div className="flex flex-wrap gap-2 border-b border-zinc-200 dark:border-white/[0.08] pb-4">
+              {GUIDE_TABS.map((tab) => {
+                const active = activeGuideTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveGuideTab(tab.id)}
+                    className={`rounded-full px-4 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950'
+                        : 'border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-[#0B0C0E] text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Active Tab Body */}
+            {(() => {
+              const currentMeta = GUIDE_TABS.find((t) => t.id === activeGuideTab) ?? GUIDE_TABS[0];
+              return (
+                <div className="space-y-6">
+                  <div className="space-y-1">
+                    <span className="font-mono text-[11px] uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                      {currentMeta.eyebrow}
+                    </span>
+                    <h3 className="font-display text-lg sm:text-xl font-semibold text-zinc-950 dark:text-white">
+                      {currentMeta.title}
+                    </h3>
+                    <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400">
+                      {currentMeta.summary}
+                    </p>
+                  </div>
+
+                  {activeGuideTab === 'setup' && (
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      {SETUP_STEPS.map((item) => (
+                        <div
+                          key={item.step}
+                          className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#0B0C0E] p-5 space-y-3"
+                        >
+                          <div className="flex items-center justify-between text-xs font-mono">
+                            <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                              STEP {item.step}
+                            </span>
+                            <span className="rounded-full bg-white dark:bg-white/[0.06] border border-zinc-200 dark:border-white/10 px-2.5 py-0.5 text-[11px] text-zinc-600 dark:text-zinc-300">
+                              {item.chip}
+                            </span>
+                          </div>
+                          <h4 className="text-sm font-semibold text-zinc-950 dark:text-white">
+                            {item.title}
+                          </h4>
+                          <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
+                            {item.detail}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {activeGuideTab === 'workflow' && (
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                      <div className="space-y-3">
+                        <div className="text-xs font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                          Trigger Gestures (Default: Right Alt)
+                        </div>
+                        {TRIGGER_MODES.map((item) => (
+                          <div
+                            key={item.mode}
+                            className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#0B0C0E] p-4 space-y-1"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-sm font-semibold text-zinc-950 dark:text-white">
+                                {item.mode}
+                              </span>
+                              <span className="font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
+                                {item.gesture}
+                              </span>
+                            </div>
+                            <p className="text-xs text-zinc-600 dark:text-zinc-400">{item.desc}</p>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="space-y-3">
+                        <div className="text-xs font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                          Active-App Auto-Tone Mapping
+                        </div>
+                        {APP_AUTO_TONES.map((row) => (
+                          <div
+                            key={row.apps}
+                            className="flex items-start justify-between gap-3 rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#0B0C0E] p-4"
+                          >
+                            <div>
+                              <div className="text-sm font-semibold text-zinc-950 dark:text-white">
+                                {row.apps}
+                              </div>
+                              <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
+                                {row.behavior}
+                              </p>
+                            </div>
+                            <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-mono text-[11px] font-medium text-emerald-700 dark:text-emerald-300 shrink-0">
+                              {row.tone}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {activeGuideTab === 'tamil-notes' && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                      <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.06] p-5 space-y-3">
+                        <div className="flex items-center gap-2 text-sm font-semibold text-zinc-950 dark:text-white">
+                          <Languages className="h-4 w-4 text-emerald-500" />
+                          <span>Tamil / Tanglish → English (Offline)</span>
+                        </div>
+                        <ul className="space-y-2 text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed">
+                          <li className="flex items-start gap-2">
+                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 mt-0.5 shrink-0" />
+                            <span>
+                              In <strong>Settings → Language</strong>, pick <code>Tamil / Tanglish → English (Offline)</code> (<code>ta-IN</code>). Pearlflow automatically selects a multilingual model (<strong>Whisper Small Multilingual</strong> recommended).
+                            </span>
+                          </li>
+                          <li className="flex items-start gap-2">
+                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 mt-0.5 shrink-0" />
+                            <span>
+                              Hold <strong>Right Alt</strong> and speak in Tamil or mixed Tanglish—Whisper translates offline while Tanglish cleanup refines everyday terms.
+                            </span>
+                          </li>
+                          <li className="flex items-start gap-2">
+                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 mt-0.5 shrink-0" />
+                            <span>
+                              Enable <strong>Bilingual: On</strong> in Note Taker or Settings to store both English and original Tamil/Tanglish lines.
+                            </span>
+                          </li>
+                        </ul>
+                      </div>
+
+                      <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#0B0C0E] p-5 space-y-3">
+                        <div className="flex items-center gap-2 text-sm font-semibold text-zinc-950 dark:text-white">
+                          <NotebookPen className="h-4 w-4 text-sky-500" />
+                          <span>Bot-Free Offline Note Taker</span>
+                        </div>
+                        <ul className="space-y-2 text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed">
+                          <li className="flex items-start gap-2">
+                            <CheckCircle2 className="h-3.5 w-3.5 text-sky-500 mt-0.5 shrink-0" />
+                            <span>
+                              Switch between <strong>Mic</strong> (solo voice notes) and <strong>Mic + System</strong> (captures call audio + your mic with no meeting bot).
+                            </span>
+                          </li>
+                          <li className="flex items-start gap-2">
+                            <CheckCircle2 className="h-3.5 w-3.5 text-sky-500 mt-0.5 shrink-0" />
+                            <span>
+                              Clauses stream live with timestamps and automatic <strong>You / Other</strong> speaker labels.
+                            </span>
+                          </li>
+                          <li className="flex items-start gap-2">
+                            <CheckCircle2 className="h-3.5 w-3.5 text-sky-500 mt-0.5 shrink-0" />
+                            <span>
+                              Generates on-device <strong>Key Points</strong>, <strong>Action Items</strong>, and <strong>Decisions</strong> with 1-click <code>.md</code> export.
+                            </span>
+                          </li>
+                        </ul>
+                      </div>
+                    </div>
+                  )}
+
+                  {activeGuideTab === 'commands' && (
+                    <div className="space-y-5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                        {GUIDE_VOICE_COMMANDS.map((cmd) => (
+                          <div
+                            key={cmd.spoken}
+                            className="rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#0B0C0E] p-3 space-y-1 text-xs"
+                          >
+                            <div className="font-mono font-semibold text-zinc-900 dark:text-white">
+                              {cmd.spoken}
+                            </div>
+                            <div className="text-zinc-500 dark:text-zinc-400">{cmd.output}</div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                        {GUIDE_MODELS.map((m) => (
+                          <div
+                            key={m.name}
+                            className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#0B0C0E] p-4 space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="font-semibold text-zinc-950 dark:text-white flex items-center gap-1.5">
+                                <Cpu className="h-3.5 w-3.5 text-emerald-500" />
+                                {m.name}
+                              </span>
+                              <span className="font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
+                                {m.size}
+                              </span>
+                            </div>
+                            <p className="text-xs text-zinc-600 dark:text-zinc-400">{m.role}</p>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#0B0C0E] p-4 text-xs text-zinc-600 dark:text-zinc-300">
+                        <strong className="text-zinc-950 dark:text-white">Exact Live vs Dual-Engine:</strong>{' '}
+                        Keep Dual-Engine <strong>Off</strong> (Default) so live words match your final output, or turn it <strong>On</strong> for faster Tiny live previews refined on pause. Add project acronyms in <strong>Custom Dictionary</strong> and templates in <strong>Voice Snippets</strong>.
+                      </div>
+                    </div>
+                  )}
+
+                  {activeGuideTab === 'faq' && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {GUIDE_FAQ.map((item) => (
+                        <div
+                          key={item.q}
+                          className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#0B0C0E] p-5 space-y-2"
+                        >
+                          <div className="flex items-start gap-2 text-sm font-semibold text-zinc-950 dark:text-white">
+                            <HelpCircle className="h-4 w-4 text-emerald-500 mt-0.5 shrink-0" />
+                            <span>{item.q}</span>
+                          </div>
+                          <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-400 pl-6">
+                            {item.a}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         </section>
 
