@@ -218,8 +218,51 @@ function saveCachedTraction(next: TractionMetrics): void {
   }
 }
 
+const BRAND_CHARS = 'Pearlflow'.split('');
+
+const AnimatedPearlflowName: React.FC<{ replayKey: number; className?: string }> = ({
+  replayKey,
+  className = '',
+}) => {
+  return (
+    <span
+      key={replayKey}
+      className={`inline-flex items-baseline font-display font-semibold tracking-tight ${className}`}
+    >
+      {BRAND_CHARS.map((char, idx) => (
+        <motion.span
+          key={`${idx}-${char}`}
+          initial={{ opacity: 0, x: -5, y: 2 }}
+          animate={{ opacity: 1, x: 0, y: 0 }}
+          transition={{
+            duration: 0.28,
+            delay: 0.08 + idx * 0.07,
+            ease: [0.22, 1, 0.36, 1],
+          }}
+          className={idx >= 5 ? 'text-zinc-500 dark:text-zinc-400' : 'text-zinc-950 dark:text-white'}
+        >
+          {char}
+        </motion.span>
+      ))}
+      <motion.span
+        initial={{ opacity: 0, x: -72, rotate: 0, scale: 0.7 }}
+        animate={{ opacity: 1, x: 0, rotate: 720, scale: [0.8, 1.35, 1] }}
+        transition={{
+          x: { duration: 0.9, ease: [0.42, 0, 0.58, 1] },
+          rotate: { duration: 0.9, ease: [0.42, 0, 0.58, 1] },
+          scale: { duration: 0.35, delay: 0.78, ease: [0.34, 1.56, 0.64, 1] },
+          opacity: { duration: 0.2 },
+        }}
+        className="ml-0.5 inline-block h-1.5 w-1.5 sm:h-2 sm:w-2 rounded-full bg-emerald-500"
+        aria-hidden="true"
+      />
+    </span>
+  );
+};
+
 export const ShowcaseApp: React.FC = () => {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [logoReplayKey, setLogoReplayKey] = useState(0);
   const [selectedFlavor, setSelectedFlavor] = useState<DownloadFlavor>('installer');
   const [downloadToast, setDownloadToast] = useState<string | null>(null);
   const [shareModalOpen, setShareModalOpen] = useState(false);
@@ -681,13 +724,24 @@ export const ShowcaseApp: React.FC = () => {
 
       {/* Minimal Google-Style Sticky Navbar */}
       <header className="sticky top-0 z-40 border-b border-zinc-200/70 dark:border-white/[0.06] bg-[#F8F9FA]/85 dark:bg-[#0B0C0E]/80 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-6">
-          <a href="#top" className="inline-flex items-center gap-2.5 focus-visible:outline-none">
-            <PearlflowMark className="h-8 w-8 rounded-lg shadow-xs" />
-            <span className="font-display text-base font-semibold tracking-tight text-zinc-950 dark:text-white">
-              Pearlflow
-            </span>
-          </a>
+        <div className="relative mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-6">
+          {/* Square brand label badge touching the top edge of the screen */}
+          <div className="w-[116px] sm:w-[136px] h-9 shrink-0">
+            <motion.a
+              href="#top"
+              aria-label="Pearlflow — Home"
+              onMouseEnter={() => setLogoReplayKey((k) => k + 1)}
+              whileHover={{ y: 2 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+              className="group absolute top-0 left-6 z-50 flex h-[112px] w-[112px] sm:h-[132px] sm:w-[132px] flex-col items-center justify-center gap-2 rounded-t-none rounded-b-2xl border border-t-0 border-zinc-200/90 border-b-2 border-b-emerald-500/75 dark:border-white/15 dark:border-b dark:border-b-white/15 bg-white dark:bg-[#141417] p-3 shadow-[0_14px_34px_-10px_rgba(9,9,11,0.18)] dark:shadow-2xl dark:shadow-black/70 hover:border-emerald-500/50 dark:hover:border-white/30 focus-visible:outline-none"
+            >
+              <PearlflowMark className="h-12 w-12 sm:h-14 sm:w-14 rounded-xl shadow-sm" />
+              <AnimatedPearlflowName
+                replayKey={logoReplayKey}
+                className="text-sm sm:text-base leading-none"
+              />
+            </motion.a>
+          </div>
 
           <nav className="hidden md:flex items-center gap-8 text-[13px] font-medium text-zinc-600 dark:text-zinc-400">
             <a href="#sandbox" className="hover:text-zinc-950 dark:hover:text-white transition-colors">
