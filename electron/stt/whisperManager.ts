@@ -2,13 +2,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
-import type { TranscriptionPriority, WhisperModelId, WhisperStatus } from '../shared/types';
+import type { TranscriptionPriority, WhisperModelId, WhisperStatus, WhisperTask } from '../shared/types';
 
 interface QueuedTask {
   id: number;
   priority: TranscriptionPriority;
   modelId: WhisperModelId;
   language: string;
+  task?: WhisperTask;
   initialPrompt?: string;
   audio: Float32Array;
   resolve: (value: string) => void;
@@ -157,6 +158,7 @@ export class WhisperManager {
         audio: transferable,
         language: next.language,
         priority: next.priority,
+        task: next.task,
         initialPrompt: next.initialPrompt,
       },
       [transferable.buffer]
@@ -295,16 +297,17 @@ export class WhisperManager {
     audio: Float32Array,
     modelId: WhisperModelId,
     language: string,
-    initialPrompt?: string
+    initialPrompt?: string,
+    task?: WhisperTask
   ): Promise<string> {
     // Replace any waiting interim snapshot with the newest audio so live text never lags behind
     if (lane.queuedTasks.length > 0) {
       const kept: QueuedTask[] = [];
-      for (const task of lane.queuedTasks) {
-        if (task.priority === 'interim') {
-          task.resolve('');
+      for (const taskItem of lane.queuedTasks) {
+        if (taskItem.priority === 'interim') {
+          taskItem.resolve('');
         } else {
-          kept.push(task);
+          kept.push(taskItem);
         }
       }
       lane.queuedTasks = kept;
@@ -317,6 +320,7 @@ export class WhisperManager {
         priority: 'interim',
         modelId,
         language,
+        task,
         initialPrompt,
         audio,
         resolve,
@@ -331,7 +335,8 @@ export class WhisperManager {
     modelId: WhisperModelId,
     language: string,
     priority: TranscriptionPriority = 'final',
-    initialPrompt?: string
+    initialPrompt?: string,
+    task?: WhisperTask
   ): Promise<string> {
     const liveModelId = resolveLiveModelId(modelId);
 
@@ -344,7 +349,8 @@ export class WhisperManager {
             audio,
             liveModelId,
             language,
-            initialPrompt
+            initialPrompt,
+            task
           );
         }
         this.warmLiveEngine(modelId);
@@ -359,7 +365,8 @@ export class WhisperManager {
         audio,
         modelId,
         language,
-        initialPrompt
+        initialPrompt,
+        task
       );
     }
 
@@ -385,6 +392,7 @@ export class WhisperManager {
         priority,
         modelId,
         language,
+        task,
         initialPrompt,
         audio,
         resolve,

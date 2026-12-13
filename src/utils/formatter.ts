@@ -4,6 +4,8 @@ export interface FormatOptions {
   toneMode: ToneMode;
   removeFillers: boolean;
   smartRewrite?: boolean;
+  language?: string;
+  tanglishMode?: boolean;
   dictionary: DictionaryEntry[];
   snippets: VoiceSnippet[];
 }
@@ -840,9 +842,91 @@ function formatAsCode(text: string): string {
   return out.replace(/[ \t]{2,}/g, ' ').trim();
 }
 
+const TANGLISH_PAST_MAP: Record<string, string> = {
+  submit: 'submitted',
+  complete: 'completed',
+  finish: 'finished',
+  check: 'checked',
+  send: 'sent',
+  fix: 'fixed',
+  update: 'updated',
+  upload: 'uploaded',
+  push: 'pushed',
+  start: 'started',
+  create: 'created',
+  deploy: 'deployed',
+  test: 'tested',
+  prepare: 'prepared',
+  review: 'reviewed',
+  share: 'shared',
+};
+
+const TANGLISH_PHRASE_RULES: Array<[RegExp, string]> = [
+  [/\bromba\s+nandri\b/gi, 'thank you very much'],
+  [/\bpoitu\s+varen\b/gi, 'goodbye'],
+  [/\bvanakkam\b/gi, 'hello'],
+  [/\bvaanga\b/gi, 'welcome'],
+  [/\bnandri\b/gi, 'thank you'],
+  [/\bnaalaiku\b|\bnalaiku\b/gi, 'tomorrow'],
+  [/\binnaiku\b|\biniku\b/gi, 'today'],
+  [/\bnethu\b/gi, 'yesterday'],
+  [/\bseekiram\b|\bseekram\b/gi, 'quickly'],
+  [/\bappuram\b|\bapram\b/gi, 'then'],
+  [/\bkonjam\b/gi, 'please'],
+  [/\bippo\b|\bippa\b/gi, 'now'],
+  [/\benakku\b|\bennaku\b/gi, 'for me'],
+  [/\bnamakku\b/gi, 'for us'],
+  [/\bnaanga\b/gi, 'we'],
+  [/\bnaan\b/gi, 'I'],
+  [/\bneenga\b/gi, 'you'],
+  [/\bunga\b/gi, 'your'],
+  [/\benga\b/gi, 'our'],
+];
+
+/**
+ * Normalizes residual Tanglish particles and verb helpers (e.g., "submit pannitten",
+ * "review pannunga") into clean English while leaving pure English untouched.
+ */
+export function normalizeTanglishArtifacts(text: string, removeFillers: boolean): string {
+  let out = text;
+
+  if (removeFillers) {
+    out = out.replace(/(?:^|(?<=\s))(?:machan|machi|da|di|seri|sari|aiyo|ayyo)\b[,\s]*/gi, '');
+  }
+
+  out = out.replace(
+    /\b([a-z]+)\s+(?:pannitten|paniten|pannitom)\b/gi,
+    (_, verb: string) => TANGLISH_PAST_MAP[verb.toLowerCase()] ?? `${verb}ed`
+  );
+  out = out.replace(/\b([a-z]+)\s+pannalama\b/gi, (_, verb: string) => `can we ${verb}`);
+  out = out.replace(/\b([a-z]+)\s+panren\b/gi, (_, verb: string) => `will ${verb}`);
+  out = out.replace(/\b([a-z]+)\s+(?:pannunga|panunga|pannu)\b/gi, (_, verb: string) => verb);
+  out = out.replace(/\b([a-z]+)\s+(?:aachu|aagiduchu)\b/gi, (_, word: string) =>
+    word.toLowerCase() === 'ready' ? 'is ready' : `${word} happened`
+  );
+
+  for (const [pattern, replacement] of TANGLISH_PHRASE_RULES) {
+    out = out.replace(pattern, replacement);
+  }
+
+  // Deduplicate accidental "I will" / "please please" after Tanglish replacement
+  out = out
+    .replace(/\bplease\s+please\b/gi, 'please')
+    .replace(/\bI\s+will\b/gi, 'I will')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  return out;
+}
+
 function runPostProcessingPipeline(rawText: string, options: FormatOptions): string {
   // Expand snippets first so downstream stages clean and format them uniformly
   let working = applySnippets(rawText, options.snippets);
+
+  // 0. Offline Tanglish cleanup when Tamil / Tanglish mode is active
+  if (options.tanglishMode || options.language?.toLowerCase().startsWith('ta')) {
+    working = normalizeTanglishArtifacts(working, options.removeFillers);
+  }
 
   // 1. Dictionary & technical casing pass
   working = applyDictionaryCasing(working, options.dictionary);

@@ -12,6 +12,8 @@ export type HotkeyOption =
 
 export type TranscriptionPriority = 'final' | 'chunk' | 'interim';
 
+export type WhisperTask = 'transcribe' | 'translate';
+
 export type CaptureMode = 'smart' | 'hold' | 'toggle';
 
 export type DictationTriggerSource = 'hold' | 'double-tap' | 'toggle-key' | 'button';

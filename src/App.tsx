@@ -167,6 +167,7 @@ export default function App() {
         toneMode: isNoteCaptureRef.current ? 'clean' : effectiveTone,
         removeFillers: preferences.removeFillers,
         smartRewrite: preferences.smartRewrite,
+        language: preferences.language,
         dictionary,
         snippets,
       });
@@ -371,12 +372,13 @@ export default function App() {
   );
 
   const handleLiveClause = useCallback(
-    (clauseText: string, elapsedMs: number, speaker: NoteSpeaker) => {
+    (clauseText: string, elapsedMs: number, speaker: NoteSpeaker, originalText?: string) => {
       if (!isNoteCaptureRef.current) return;
       const formattedClause = formatLivePreview(clauseText, {
         toneMode: 'clean',
         removeFillers: preferences.removeFillers,
         smartRewrite: preferences.smartRewrite,
+        language: preferences.language,
         dictionary,
         snippets,
       });
@@ -385,12 +387,13 @@ export default function App() {
         id: createId(),
         timeLabel: formatNoteElapsed(elapsedMs),
         text: formattedClause.trim(),
+        ...(originalText && originalText.trim() ? { originalText: originalText.trim() } : {}),
         speaker,
       };
       liveNoteSegmentsRef.current = [...liveNoteSegmentsRef.current, seg];
       setLiveNoteSegments(liveNoteSegmentsRef.current);
     },
-    [dictionary, preferences.removeFillers, preferences.smartRewrite, snippets]
+    [dictionary, preferences.language, preferences.removeFillers, preferences.smartRewrite, snippets]
   );
 
   const whisperInitialPrompt = useMemo(
@@ -406,6 +409,7 @@ export default function App() {
     captureMode: preferences.captureMode,
     whisperModel: preferences.whisperModel,
     dualEngineLive: preferences.dualEngineLive,
+    bilingualNotes: preferences.bilingualNotes,
     warmMicEnabled: preferences.warmMicEnabled,
     soundCuesEnabled: preferences.soundCuesEnabled,
     noiseSuppressionMode: preferences.noiseSuppressionMode,
@@ -492,6 +496,7 @@ export default function App() {
       toneMode: effectiveOverlayTone,
       removeFillers: preferences.removeFillers,
       smartRewrite: preferences.smartRewrite,
+      language: preferences.language,
       dictionary,
       snippets,
     });
@@ -499,6 +504,7 @@ export default function App() {
     dictionary,
     effectiveOverlayTone,
     engine.sessionRawText,
+    preferences.language,
     preferences.removeFillers,
     preferences.smartRewrite,
     snippets,
@@ -511,6 +517,7 @@ export default function App() {
       toneMode: effectiveOverlayTone,
       removeFillers: preferences.removeFillers,
       smartRewrite: preferences.smartRewrite,
+      language: preferences.language,
       dictionary,
       snippets,
     });
@@ -518,6 +525,7 @@ export default function App() {
     dictionary,
     effectiveOverlayTone,
     engine.interimText,
+    preferences.language,
     preferences.removeFillers,
     preferences.smartRewrite,
     snippets,
@@ -532,6 +540,7 @@ export default function App() {
       toneMode: effectiveOverlayTone,
       removeFillers: preferences.removeFillers,
       smartRewrite: preferences.smartRewrite,
+      language: preferences.language,
       dictionary,
       snippets,
     });
@@ -540,6 +549,7 @@ export default function App() {
     effectiveOverlayTone,
     engine.interimText,
     engine.sessionRawText,
+    preferences.language,
     preferences.removeFillers,
     preferences.smartRewrite,
     snippets,
@@ -670,6 +680,7 @@ export default function App() {
         toneMode: tone,
         removeFillers: preferences.removeFillers,
         smartRewrite: preferences.smartRewrite,
+        language: preferences.language,
         dictionary,
         snippets,
       });
@@ -684,6 +695,7 @@ export default function App() {
       toneMode: activeTone,
       removeFillers: preferences.removeFillers,
       smartRewrite: preferences.smartRewrite,
+      language: preferences.language,
       dictionary,
       snippets,
     });
@@ -994,6 +1006,7 @@ export default function App() {
                   }
                   dictionary={dictionary}
                   snippets={snippets}
+                  language={preferences.language}
                   isDesktop={engine.isDesktop}
                   isRecording={engine.isRecording}
                   isProcessing={engine.isProcessing}
@@ -1026,6 +1039,11 @@ export default function App() {
                   liveInterimText={engine.interimText}
                   noteTitleDraft={noteTitleDraft}
                   audioSource={noteAudioSource}
+                  language={preferences.language}
+                  bilingualNotes={preferences.bilingualNotes}
+                  onToggleBilingualNotes={(enabled) =>
+                    handleUpdatePreferences({ bilingualNotes: enabled })
+                  }
                   onChangeTitleDraft={setNoteTitleDraft}
                   onChangeAudioSource={setNoteAudioSource}
                   onStartNoteCapture={handleToggleNoteCapture}

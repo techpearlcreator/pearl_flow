@@ -2,7 +2,7 @@ import os from 'node:os';
 import { parentPort, workerData } from 'node:worker_threads';
 import { env, pipeline, type AutomaticSpeechRecognitionPipeline } from '@huggingface/transformers';
 import { preprocessAudioForSpeech, WHISPER_SAMPLE_RATE } from './audioPreprocess';
-import type { TranscriptionPriority, WhisperModelId, WhisperStatus } from '../shared/types';
+import type { TranscriptionPriority, WhisperModelId, WhisperStatus, WhisperTask } from '../shared/types';
 
 interface WorkerInitData {
   role?: 'primary' | 'live';
@@ -22,6 +22,7 @@ interface WorkerRequest {
   audio?: Float32Array;
   language?: string;
   priority?: TranscriptionPriority;
+  task?: WhisperTask;
   initialPrompt?: string;
 }
 
@@ -42,6 +43,7 @@ const WHISPER_LANG_MAP: Record<string, string> = {
   ja: 'japanese',
   hi: 'hindi',
   zh: 'chinese',
+  ta: 'tamil',
 };
 
 const DEFAULT_CPU_THREADS = Math.min(8, Math.max(2, Math.floor(os.cpus().length * 0.75)));
@@ -284,11 +286,13 @@ parentPort?.on('message', async (req: WorkerRequest) => {
       const isEnglishOnly = req.modelId.endsWith('.en');
       const langCode = (req.language || 'en-US').split('-')[0].toLowerCase();
       const whisperLang = WHISPER_LANG_MAP[langCode] ?? langCode;
+      const whisperTask: WhisperTask =
+        req.task ?? (langCode === 'ta' ? 'translate' : 'transcribe');
       const needsChunking = processed.length > WHISPER_SAMPLE_RATE * 28;
 
       const genOptions: Record<string, unknown> = {
-        ...(isEnglishOnly ? {} : { language: whisperLang, task: 'transcribe' }),
-        num_beams: req.priority === 'final' ? 2 : 1,
+        ...(isEnglishOnly ? {} : { language: whisperLang, task: whisperTask }),
+        num_beams: isInterim ? 1 : 2,
         no_repeat_ngram_size: 3,
         ...(isInterim ? { max_new_tokens: 96 } : {}),
         ...(needsChunking ? { chunk_length_s: 24, stride_length_s: 4 } : {}),

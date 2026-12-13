@@ -23,6 +23,7 @@ import type {
   OverlayState,
   TranscriptionPriority,
   WhisperModelId,
+  WhisperTask,
 } from './shared/types';
 import { WhisperManager } from './stt/whisperManager';
 import { createAppTray } from './tray';
@@ -242,7 +243,8 @@ function setupIpcHandlers(): void {
       modelId: WhisperModelId,
       language: string,
       priority: TranscriptionPriority = 'final',
-      initialPrompt?: string
+      initialPrompt?: string,
+      task?: WhisperTask
     ) => {
       if (!whisperManager) {
         throw new Error('Whisper manager is not initialized');
@@ -253,7 +255,8 @@ function setupIpcHandlers(): void {
         modelId || activeWhisperModel,
         language,
         priority,
-        initialPrompt
+        initialPrompt,
+        task
       );
     }
   );

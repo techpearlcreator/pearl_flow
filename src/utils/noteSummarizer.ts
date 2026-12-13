@@ -100,6 +100,9 @@ export function formatNoteMarkdown(note: NoteEntry): string {
       const speakerPrefix =
         seg.speaker === 'you' ? 'You: ' : seg.speaker === 'other' ? 'Other: ' : '';
       lines.push(`- **[${seg.timeLabel}]** ${speakerPrefix}${seg.text}`);
+      if (seg.originalText && seg.originalText.trim() && seg.originalText.trim() !== seg.text.trim()) {
+        lines.push(`  - _Original:_ ${seg.originalText.trim()}`);
+      }
     }
   } else {
     lines.push(note.transcript);

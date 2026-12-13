@@ -7,27 +7,31 @@ import {
   useSpring,
 } from 'motion/react';
 import {
-  ArrowRight,
+  ArrowUpRight,
   Check,
-  ClipboardCheck,
-  Code2,
+  Copy,
   Cpu,
   Download,
+  Eye,
   ExternalLink,
   Keyboard,
-  Layers,
+  Languages,
+  Linkedin,
   Mail,
+  MessageCircle,
   MessageSquare,
   Mic,
   MicOff,
   Moon,
+  Share2,
   ShieldCheck,
   Sparkles,
   Square,
+  Star,
   Sun,
   Terminal,
   Volume2,
-  Zap,
+  X,
 } from 'lucide-react';
 import { PearlflowLogo, PearlflowMark } from '../components/PearlflowLogo';
 import { DictionaryEntry, ToneMode } from '../types/dictation';
@@ -37,7 +41,7 @@ import { STARTER_DICTIONARY, STARTER_SNIPPETS } from '../utils/storage';
 import { AcousticCanvas } from './AcousticCanvas';
 import { SpotlightCard } from './SpotlightCard';
 
-type SimAppId = 'antigravity' | 'gmail' | 'slack' | 'terminal';
+type SimAppId = 'antigravity' | 'tanglish' | 'gmail' | 'slack' | 'terminal';
 type DownloadFlavor = 'installer' | 'portable';
 type PipelineStage = 'idle' | 'listening' | 'context' | 'pasted';
 
@@ -46,6 +50,7 @@ interface SimAppPreset {
   name: string;
   windowTitle: string;
   tone: ToneMode;
+  tanglish?: boolean;
   icon: React.ComponentType<{ className?: string }>;
   sampleRaw: string;
   placeholder: string;
@@ -61,6 +66,17 @@ const SIM_APPS: SimAppPreset[] = [
     sampleRaw:
       'um hey pearl flow comma inspect the type script auth module and uh fix the refresh token bug scratch that fix the token rotation race condition next line run unit tests',
     placeholder: 'Ask Antigravity to build, refactor, or debug...',
+  },
+  {
+    id: 'tanglish',
+    name: 'Tamil / Tanglish',
+    windowTitle: 'Student Notes — Tamil & Tanglish → English',
+    tone: 'clean',
+    tanglish: true,
+    icon: Languages,
+    sampleRaw:
+      'machan naan naalaiku assignment submit pannitten comma konjam review pannunga next line deployment check pannalama question mark',
+    placeholder: 'Speak in Tamil or Tanglish — clean English appears here...',
   },
   {
     id: 'gmail',
@@ -90,7 +106,7 @@ const SIM_APPS: SimAppPreset[] = [
     icon: Terminal,
     sampleRaw:
       'const camel case user profile equals open paren close paren arrow function open brace next line return snake case api key semicolon close brace',
-    placeholder: 'PS D:\\Pearl flow> ...',
+    placeholder: 'PS C:\\Pearl flow> ...',
   },
 ];
 
@@ -99,68 +115,30 @@ const VOICE_COMMAND_CHIPS = [
   { label: '+ next line', snippet: 'next line' },
   { label: '+ scratch that', snippet: 'scratch that' },
   { label: '+ camel case', snippet: 'camel case auth token' },
-  { label: '+ pearl flow', snippet: 'pearl flow' },
+  { label: '+ konjam review pannunga', snippet: 'konjam review pannunga' },
 ];
 
-const OS_PILLARS = [
+const CORE_PILLARS = [
   {
-    num: '01',
     icon: Keyboard,
-    title: 'System-Wide Keyboard Hook',
-    detail: 'SetWindowsHookEx / CGEventTap · uiohook-napi',
+    eyebrow: 'System-Wide',
+    title: 'Hold Right Alt anywhere',
     description:
-      'Detects Hold-to-Talk, Double-Tap Hands-Free Lock, and Esc Cancel globally across every desktop window—even when browsers are closed.',
+      'Speak inside any Windows app—Antigravity, Gmail, Slack, or VS Code—with a non-stealing floating capsule and automatic clipboard restore.',
   },
   {
-    num: '02',
-    icon: Layers,
-    title: 'Non-Stealing Floating Pill',
-    detail: 'focusable: false · 3-Icon Mini Capsule · Click-through',
+    icon: Languages,
+    eyebrow: 'Student-Ready',
+    title: 'Tamil & Tanglish → English',
     description:
-      'A tiny 3-icon floating capsule (~112 px wide) sits above full-screen apps with transparent click-through edges so your cursor stays blinking inside your active text box.',
+      'Speak naturally in Tamil or code-switched Tanglish and get clean English offline using multilingual Whisper translate plus local Tanglish cleanup and Bilingual Notes.',
   },
   {
-    num: '03',
-    icon: Sparkles,
-    title: 'Active App Context & Auto-Tone',
-    detail: 'GetForegroundWindow / osascript',
+    icon: ShieldCheck,
+    eyebrow: '100% On-Device',
+    title: 'Local ONNX Whisper ($0)',
     description:
-      'Reads the foreground window title and process at keypress to switch automatically between Clean, Email, Chat, and Code formatting.',
-  },
-  {
-    num: '04',
-    icon: ClipboardCheck,
-    title: 'Auto-Paste & Clipboard Restore',
-    detail: 'Win32 SendInput Ctrl+V · CGEventPost Cmd+V',
-    description:
-      'Snapshots your previous clipboard, injects formatted text straight into the focused field, and restores your original clipboard 220 ms later.',
-  },
-];
-
-const SPEECH_ENGINES = [
-  {
-    name: 'Whisper Tiny (ONNX)',
-    badge: '~40 MB · Fastest',
-    metric: 'ONNX CPU · Ultra-Low Latency',
-    detail:
-      'Lightweight 39M-parameter model for older laptops and instant replies, paired with 450 ms AudioWorklet warm pre-roll and 80 Hz high-pass filtering.',
-    privacy: '100% offline on your CPU',
-  },
-  {
-    name: 'Whisper Base (ONNX)',
-    badge: '~75 MB · Recommended',
-    metric: 'ONNX CPU · Balanced Speed & Accuracy',
-    detail:
-      'Default Pearlflow model combining fast CPU inference with crisp punctuation, filler stripping, and 16x auto-gain normalization for laptop mics.',
-    privacy: '100% offline on your CPU',
-  },
-  {
-    name: 'Whisper Small (ONNX)',
-    badge: '~245 MB · Best Accuracy',
-    metric: 'ONNX CPU · High-Precision Model',
-    detail:
-      '244M-parameter ONNX model built for accents, fast conversational speech, and technical vocabulary without any cloud calls or paid plans.',
-    privacy: '100% offline on your CPU',
+      'Runs Tiny (40 MB), Base (75 MB), or Small (245 MB) quantized models directly on your CPU—zero subscriptions, zero API keys, and zero audio uploads.',
   },
 ];
 
@@ -175,8 +153,17 @@ const DEMO_SNIPPETS = STARTER_SNIPPETS.map((item, idx) => ({
 }));
 
 const IDLE_BARS = Array.from({ length: 24 }, () => 0.14);
-const GITHUB_REPO_URL = 'https://github.com/techpearlcreator/pearl_flow';
+const SITE_URL = 'https://techpearlcreator.github.io/pearl_flow/';
+const GITHUB_REPO = 'techpearlcreator/pearl_flow';
+const GITHUB_REPO_URL = `https://github.com/${GITHUB_REPO}`;
 const RELEASE_BASE_URL = `${GITHUB_REPO_URL}/releases/download/v1.1.0`;
+const ABACUS_BASE = 'https://abacus.jasoncameron.dev';
+const ABACUS_NS = 'techpearlcreator-pearlflow';
+const TRACTION_STORAGE_KEY = 'pearlflow_web_traction_v1';
+const SESSION_VISIT_FLAG = 'pearlflow_visit_counted_v1';
+
+const SHARE_TEXT =
+  'Pearlflow — free 100% offline voice dictation for Windows with instant auto-paste and Tamil / Tanglish → English translation.';
 
 const DOWNLOAD_FILES: Record<
   DownloadFlavor,
@@ -198,53 +185,48 @@ const DOWNLOAD_FILES: Record<
   },
 };
 
-const BRAND_CHARS = 'Pearlflow'.split('');
+interface TractionMetrics {
+  visits: number;
+  shares: number;
+  downloads: number;
+  stars: number;
+  syncedOnline: boolean;
+}
 
-const AnimatedPearlflowName: React.FC<{ replayKey: number; className?: string }> = ({
-  replayKey,
-  className = '',
-}) => {
-  return (
-    <span
-      key={replayKey}
-      className={`inline-flex items-baseline font-display font-semibold tracking-tight ${className}`}
-    >
-      {BRAND_CHARS.map((char, idx) => (
-        <motion.span
-          key={`${idx}-${char}`}
-          initial={{ opacity: 0, x: -5, y: 2 }}
-          animate={{ opacity: 1, x: 0, y: 0 }}
-          transition={{
-            duration: 0.28,
-            delay: 0.08 + idx * 0.07,
-            ease: [0.22, 1, 0.36, 1],
-          }}
-          className={idx >= 5 ? 'text-zinc-500 dark:text-zinc-400' : 'text-zinc-950 dark:text-white'}
-        >
-          {char}
-        </motion.span>
-      ))}
-      <motion.span
-        initial={{ opacity: 0, x: -72, rotate: 0, scale: 0.7 }}
-        animate={{ opacity: 1, x: 0, rotate: 720, scale: [0.8, 1.35, 1] }}
-        transition={{
-          x: { duration: 0.9, ease: [0.42, 0, 0.58, 1] },
-          rotate: { duration: 0.9, ease: [0.42, 0, 0.58, 1] },
-          scale: { duration: 0.35, delay: 0.78, ease: [0.34, 1.56, 0.64, 1] },
-          opacity: { duration: 0.2 },
-        }}
-        className="ml-0.5 inline-block h-1.5 w-1.5 sm:h-2 sm:w-2 rounded-full bg-emerald-500"
-        aria-hidden="true"
-      />
-    </span>
-  );
-};
+function loadCachedTraction(): TractionMetrics {
+  try {
+    const raw = localStorage.getItem(TRACTION_STORAGE_KEY);
+    if (!raw) return { visits: 1, shares: 0, downloads: 13, stars: 0, syncedOnline: false };
+    const parsed = JSON.parse(raw) as Partial<TractionMetrics>;
+    return {
+      visits: typeof parsed.visits === 'number' && parsed.visits > 0 ? parsed.visits : 1,
+      shares: typeof parsed.shares === 'number' && parsed.shares >= 0 ? parsed.shares : 0,
+      downloads: typeof parsed.downloads === 'number' && parsed.downloads >= 0 ? parsed.downloads : 13,
+      stars: typeof parsed.stars === 'number' && parsed.stars >= 0 ? parsed.stars : 0,
+      syncedOnline: false,
+    };
+  } catch {
+    return { visits: 1, shares: 0, downloads: 13, stars: 0, syncedOnline: false };
+  }
+}
+
+function saveCachedTraction(next: TractionMetrics): void {
+  try {
+    localStorage.setItem(TRACTION_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore quota errors
+  }
+}
 
 export const ShowcaseApp: React.FC = () => {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
-  const [logoReplayKey, setLogoReplayKey] = useState(0);
   const [selectedFlavor, setSelectedFlavor] = useState<DownloadFlavor>('installer');
   const [downloadToast, setDownloadToast] = useState<string | null>(null);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [shareToast, setShareToast] = useState<string | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
+
+  const [traction, setTraction] = useState<TractionMetrics>(loadCachedTraction);
 
   // Interactive simulator state
   const [selectedAppId, setSelectedAppId] = useState<SimAppId>('antigravity');
@@ -263,6 +245,7 @@ export const ShowcaseApp: React.FC = () => {
   const [pipelineStage, setPipelineStage] = useState<PipelineStage>('idle');
   const [appOutputs, setAppOutputs] = useState<Record<SimAppId, string>>({
     antigravity: '',
+    tanglish: '',
     gmail: '',
     slack: '',
     terminal: '',
@@ -274,7 +257,6 @@ export const ShowcaseApp: React.FC = () => {
   const liveMicStreamRef = useRef<MediaStream | null>(null);
   const liveMicCtxRef = useRef<AudioContext | null>(null);
 
-  // Scroll progress
   const { scrollYProgress } = useScroll();
   const smoothProgress = useSpring(scrollYProgress, {
     stiffness: 180,
@@ -282,7 +264,6 @@ export const ShowcaseApp: React.FC = () => {
     restDelta: 0.001,
   });
 
-  // Subtle 3D tilt for desktop mockup
   const tiltX = useMotionValue(0);
   const tiltY = useMotionValue(0);
   const springTiltX = useSpring(tiltX, { stiffness: 160, damping: 20 });
@@ -291,6 +272,152 @@ export const ShowcaseApp: React.FC = () => {
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
   }, [theme]);
+
+  // Fetch global traction metrics (Abacus public visits/shares + GitHub stars & release downloads)
+  useEffect(() => {
+    let cancelled = false;
+
+    const syncTraction = async () => {
+      const visitAction = (() => {
+        try {
+          if (sessionStorage.getItem(SESSION_VISIT_FLAG)) return 'get';
+          sessionStorage.setItem(SESSION_VISIT_FLAG, '1');
+          return 'hit';
+        } catch {
+          return 'hit';
+        }
+      })();
+
+      const [visitsRes, sharesRes, repoRes, releasesRes] = await Promise.allSettled([
+        fetch(`${ABACUS_BASE}/${visitAction}/${ABACUS_NS}/visits`).then((r) =>
+          r.ok ? (r.json() as Promise<{ value?: number }>) : null
+        ),
+        fetch(`${ABACUS_BASE}/get/${ABACUS_NS}/shares`).then((r) =>
+          r.ok ? (r.json() as Promise<{ value?: number }>) : null
+        ),
+        fetch(`https://api.github.com/repos/${GITHUB_REPO}`).then((r) =>
+          r.ok ? (r.json() as Promise<{ stargazers_count?: number }>) : null
+        ),
+        fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases`).then((r) =>
+          r.ok
+            ? (r.json() as Promise<Array<{ assets?: Array<{ download_count?: number }> }>>)
+            : null
+        ),
+      ]);
+
+      if (cancelled) return;
+
+      setTraction((prev) => {
+        let synced = false;
+        let nextVisits = prev.visits;
+        let nextShares = prev.shares;
+        let nextStars = prev.stars;
+        let nextDownloads = prev.downloads;
+
+        if (visitsRes.status === 'fulfilled' && typeof visitsRes.value?.value === 'number') {
+          nextVisits = Math.max(1, visitsRes.value.value);
+          synced = true;
+        }
+        if (sharesRes.status === 'fulfilled' && typeof sharesRes.value?.value === 'number') {
+          nextShares = Math.max(prev.shares, sharesRes.value.value);
+          synced = true;
+        }
+        if (repoRes.status === 'fulfilled' && typeof repoRes.value?.stargazers_count === 'number') {
+          nextStars = repoRes.value.stargazers_count;
+          synced = true;
+        }
+        if (releasesRes.status === 'fulfilled' && Array.isArray(releasesRes.value)) {
+          const totalDl = releasesRes.value.reduce(
+            (sum, rel) =>
+              sum +
+              (rel.assets ?? []).reduce(
+                (assetSum, asset) => assetSum + (asset.download_count ?? 0),
+                0
+              ),
+            0
+          );
+          nextDownloads = Math.max(prev.downloads, totalDl);
+          synced = true;
+        }
+
+        const updated: TractionMetrics = {
+          visits: nextVisits,
+          shares: nextShares,
+          downloads: nextDownloads,
+          stars: nextStars,
+          syncedOnline: synced,
+        };
+        saveCachedTraction(updated);
+        return updated;
+      });
+    };
+
+    syncTraction().catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const recordShare = useCallback((channelLabel: string) => {
+    setTraction((prev) => {
+      const optimistic: TractionMetrics = {
+        ...prev,
+        shares: prev.shares + 1,
+      };
+      saveCachedTraction(optimistic);
+      return optimistic;
+    });
+
+    setShareToast(`Shared via ${channelLabel} — thank you!`);
+    window.setTimeout(() => setShareToast(null), 2600);
+
+    fetch(`${ABACUS_BASE}/hit/${ABACUS_NS}/shares`)
+      .then((r) => (r.ok ? (r.json() as Promise<{ value?: number }>) : null))
+      .then((data) => {
+        if (typeof data?.value === 'number') {
+          setTraction((prev) => {
+            const next: TractionMetrics = {
+              ...prev,
+              shares: Math.max(prev.shares, data.value!),
+              syncedOnline: true,
+            };
+            saveCachedTraction(next);
+            return next;
+          });
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const handleCopyShareLink = useCallback(async () => {
+    const shareUrl = typeof window !== 'undefined' ? window.location.href : SITE_URL;
+    try {
+      await navigator.clipboard.writeText(`${SHARE_TEXT} ${shareUrl}`);
+      setLinkCopied(true);
+      recordShare('Link Copy');
+      window.setTimeout(() => setLinkCopied(false), 1800);
+    } catch {
+      setShareToast('Copy link manually from the address bar.');
+    }
+  }, [recordShare]);
+
+  const handleNativeShare = useCallback(async () => {
+    const shareUrl = typeof window !== 'undefined' ? window.location.href : SITE_URL;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: 'Pearlflow — Free Offline Voice Dictation',
+          text: SHARE_TEXT,
+          url: shareUrl,
+        });
+        recordShare('System Share');
+        return;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+      }
+    }
+    setShareModalOpen(true);
+  }, [recordShare]);
 
   const activeApp = useMemo(
     () => SIM_APPS.find((a) => a.id === selectedAppId) ?? SIM_APPS[0],
@@ -313,10 +440,11 @@ export const ShowcaseApp: React.FC = () => {
     return formatDictationText(rawTranscript, {
       toneMode: effectiveTone,
       removeFillers,
+      tanglishMode: Boolean(activeApp.tanglish),
       dictionary: useDictionary ? DEMO_DICTIONARY : [],
       snippets: DEMO_SNIPPETS,
     });
-  }, [effectiveTone, rawTranscript, removeFillers, useDictionary]);
+  }, [activeApp.tanglish, effectiveTone, rawTranscript, removeFillers, useDictionary]);
 
   const canvasEnergy = useMemo(() => {
     if (!isSimListening) return 0.08;
@@ -367,7 +495,7 @@ export const ShowcaseApp: React.FC = () => {
             setPillToast((curr) => (curr === msg ? null : curr));
             setPipelineStage((stage) => (stage === 'pasted' ? 'idle' : stage));
           }, 3000);
-        }, 180);
+        }, 160);
       } else {
         setPipelineStage('idle');
       }
@@ -438,7 +566,6 @@ export const ShowcaseApp: React.FC = () => {
     }, 75);
   }, [isSimListening, rawWords.length, soundEnabled, useLiveMic]);
 
-  // Auto-stop only when NOT using live mic (live mic stays open until user clicks Stop)
   useEffect(() => {
     if (
       isSimListening &&
@@ -451,13 +578,16 @@ export const ShowcaseApp: React.FC = () => {
     }
   }, [isSimListening, rawWords.length, stopSimulation, streamedWordCount, useLiveMic]);
 
-  // Hold Space anywhere outside inputs to test Hold-to-Talk right on the website
   useEffect(() => {
     const isEditable = (el: EventTarget | null) =>
       el instanceof HTMLElement &&
       (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' || el.isContentEditable);
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Escape' && shareModalOpen) {
+        setShareModalOpen(false);
+        return;
+      }
       if (e.code !== 'Space' || e.repeat || isEditable(e.target)) return;
       if (document.activeElement instanceof HTMLButtonElement) return;
       e.preventDefault();
@@ -478,7 +608,7 @@ export const ShowcaseApp: React.FC = () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [isSimListening, startSimulation, stopSimulation]);
+  }, [isSimListening, shareModalOpen, startSimulation, stopSimulation]);
 
   useEffect(() => {
     return () => {
@@ -524,6 +654,11 @@ export const ShowcaseApp: React.FC = () => {
   const studioHref = isLocalHost ? './index.html' : './studio.html';
 
   const handleTriggerDownload = () => {
+    setTraction((prev) => {
+      const next: TractionMetrics = { ...prev, downloads: prev.downloads + 1 };
+      saveCachedTraction(next);
+      return next;
+    });
     setDownloadToast(
       isLocalHost
         ? `Downloading ${activeDownload.fileName} directly from your local build...`
@@ -532,67 +667,70 @@ export const ShowcaseApp: React.FC = () => {
     window.setTimeout(() => setDownloadToast(null), 3800);
   };
 
+  const shareUrl = typeof window !== 'undefined' ? window.location.href : SITE_URL;
+  const encodedShareUrl = encodeURIComponent(shareUrl);
+  const encodedShareText = encodeURIComponent(SHARE_TEXT);
+
   return (
-    <div className="min-h-screen bg-[#F3F4F6] text-zinc-900 dark:bg-[#09090B] dark:text-zinc-100 transition-colors duration-200 overflow-x-hidden">
-      {/* Scroll Progress Hairline */}
+    <div className="min-h-screen bg-[#F8F9FA] text-zinc-900 dark:bg-[#0B0C0E] dark:text-zinc-100 transition-colors duration-200 overflow-x-hidden">
+      {/* Hairline Progress */}
       <motion.div
         style={{ scaleX: smoothProgress }}
-        className="fixed top-0 left-0 right-0 z-30 h-[2px] origin-left bg-gradient-to-r from-zinc-400 via-emerald-500 to-zinc-200 dark:from-zinc-600 dark:via-emerald-400 dark:to-white"
+        className="fixed top-0 left-0 right-0 z-50 h-[2px] origin-left bg-gradient-to-r from-emerald-500 via-sky-400 to-emerald-300"
       />
 
-      {/* Floating Glass Navbar */}
-      <header className="sticky top-0 z-40 bg-[#F3F4F6]/85 dark:bg-[#09090B]/75 backdrop-blur-xl">
-        <div className="relative mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-3.5">
-          {/* Large square brand logo badge touching the top edge of the screen (noww.in style) */}
-          <div className="w-[116px] sm:w-[136px] h-9 shrink-0">
-            <motion.a
-              href="#top"
-              aria-label="Pearlflow — Home"
-              onMouseEnter={() => setLogoReplayKey((k) => k + 1)}
-              whileHover={{ y: 2 }}
-              transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-              className="group absolute top-0 left-6 z-50 flex h-[112px] w-[112px] sm:h-[132px] sm:w-[132px] flex-col items-center justify-center gap-2 rounded-t-none rounded-b-2xl border border-t-0 border-zinc-200/90 border-b-2 border-b-emerald-500/75 dark:border-white/15 dark:border-b dark:border-b-white/15 bg-white dark:bg-[#141417] p-3 shadow-[0_14px_34px_-10px_rgba(9,9,11,0.18)] dark:shadow-2xl dark:shadow-black/70 hover:border-emerald-500/50 dark:hover:border-white/30 focus-visible:outline-none"
-            >
-              <PearlflowMark className="h-12 w-12 sm:h-14 sm:w-14 rounded-xl shadow-sm" />
-              <AnimatedPearlflowName
-                replayKey={logoReplayKey}
-                className="text-sm sm:text-base leading-none"
-              />
-            </motion.a>
-          </div>
+      {/* Minimal Google-Style Sticky Navbar */}
+      <header className="sticky top-0 z-40 border-b border-zinc-200/70 dark:border-white/[0.06] bg-[#F8F9FA]/85 dark:bg-[#0B0C0E]/80 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-6">
+          <a href="#top" className="inline-flex items-center gap-2.5 focus-visible:outline-none">
+            <PearlflowMark className="h-8 w-8 rounded-lg shadow-xs" />
+            <span className="font-display text-base font-semibold tracking-tight text-zinc-950 dark:text-white">
+              Pearlflow
+            </span>
+          </a>
 
-          <nav className="hidden md:flex items-center gap-7 text-xs font-medium text-zinc-600 dark:text-zinc-400">
-            <a href="#simulator" className="hover:text-zinc-950 dark:hover:text-white transition-colors">
-              Interactive Studio
+          <nav className="hidden md:flex items-center gap-8 text-[13px] font-medium text-zinc-600 dark:text-zinc-400">
+            <a href="#sandbox" className="hover:text-zinc-950 dark:hover:text-white transition-colors">
+              Live Sandbox
             </a>
-            <a href="#architecture" className="hover:text-zinc-950 dark:hover:text-white transition-colors">
-              OS Architecture
-            </a>
-            <a href="#engines" className="hover:text-zinc-950 dark:hover:text-white transition-colors">
-              ONNX Models
+            <a href="#features" className="hover:text-zinc-950 dark:hover:text-white transition-colors">
+              Tamil &amp; Offline
             </a>
             <a href="#download" className="hover:text-zinc-950 dark:hover:text-white transition-colors">
               Download
+            </a>
+            <a href="#traction" className="hover:text-zinc-950 dark:hover:text-white transition-colors">
+              Traction
             </a>
           </nav>
 
           <div className="flex items-center gap-2">
             <button
               type="button"
+              onClick={() => setShareModalOpen(true)}
+              aria-label="Share Pearlflow"
+              className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 dark:border-white/12 bg-white dark:bg-white/[0.04] px-3.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Share</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
               aria-label="Toggle theme"
-              className="inline-flex items-center justify-center rounded-lg border border-zinc-200 dark:border-white/12 bg-white/80 dark:bg-[#18181B]/90 p-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-[#222226] transition-colors"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 dark:border-white/12 bg-white dark:bg-white/[0.04] text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors"
             >
               {theme === 'dark' ? (
                 <Sun className="h-3.5 w-3.5 text-amber-400" />
               ) : (
-                <Moon className="h-3.5 w-3.5 text-zinc-700" />
+                <Moon className="h-3.5 w-3.5" />
               )}
             </button>
 
             <a
               href={studioHref}
-              className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-white/12 bg-white/80 dark:bg-[#18181B]/90 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-[#222226] transition-colors"
+              className="hidden sm:inline-flex items-center gap-1 rounded-full border border-zinc-200 dark:border-white/12 bg-white dark:bg-white/[0.04] px-3.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors"
             >
               <span>Web Studio</span>
               <ExternalLink className="h-3 w-3" />
@@ -600,134 +738,114 @@ export const ShowcaseApp: React.FC = () => {
 
             <a
               href="#download"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 dark:bg-zinc-100 px-3.5 py-2 text-xs font-semibold text-white dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-white transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-full bg-zinc-950 dark:bg-white px-4 py-1.5 text-xs font-semibold text-white dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-colors"
             >
               <Download className="h-3.5 w-3.5" />
-              <span>Download .exe</span>
+              <span>Get App</span>
             </a>
           </div>
         </div>
       </header>
 
       <main id="top">
-        {/* Hero Stage with Live Acoustic Canvas */}
-        <section className="relative overflow-hidden border-b border-zinc-200/90 dark:border-white/10 bg-[radial-gradient(ellipse_85%_60%_at_50%_-10%,rgba(16,185,129,0.11),transparent)] dark:bg-none">
+        {/* Airy Google-Style Hero */}
+        <section className="relative overflow-hidden">
           <AcousticCanvas energy={canvasEnergy} active={isSimListening} theme={theme} />
 
-          {/* Subtle architectural dot grid */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 opacity-[0.35] dark:opacity-[0.18]"
-            style={{
-              backgroundImage:
-                theme === 'dark'
-                  ? 'radial-gradient(rgba(255,255,255,0.16) 1px, transparent 1px)'
-                  : 'radial-gradient(rgba(24,24,27,0.14) 1px, transparent 1px)',
-              backgroundSize: '28px 28px',
-              maskImage: 'radial-gradient(ellipse 75% 65% at 50% 40%, #000 40%, transparent 100%)',
-            }}
+            className="pointer-events-none absolute inset-x-0 -top-24 mx-auto h-[420px] max-w-4xl rounded-full bg-[radial-gradient(closest-side,rgba(16,185,129,0.16),rgba(56,189,248,0.06),transparent)] blur-3xl"
           />
 
-          <div className="relative z-10 mx-auto max-w-6xl px-6 pt-24 pb-14 sm:pt-28 sm:pb-20">
+          <div className="relative z-10 mx-auto max-w-4xl px-6 pt-20 pb-16 sm:pt-28 sm:pb-24 text-center space-y-8">
             <motion.div
-              initial={{ opacity: 0, y: 18 }}
+              initial={{ opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-              className="mx-auto max-w-3xl text-center space-y-6"
+              transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+              className="space-y-6"
             >
-              <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/25 dark:border-white/15 bg-emerald-50/95 dark:bg-[#111113]/85 px-3.5 py-1 text-xs font-mono text-emerald-800 dark:text-zinc-300 backdrop-blur-md shadow-xs">
-                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>v1.1.0 Desktop · Top-Center 3-Icon Capsule · Bot-Free Note Taker</span>
+              <div className="inline-flex items-center gap-2 rounded-full border border-zinc-200 dark:border-white/12 bg-white/80 dark:bg-white/[0.04] px-4 py-1.5 text-xs text-zinc-600 dark:text-zinc-300 backdrop-blur-md">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                <span>v1.1.0 · Free Offline Desktop Voice &amp; Tamil / Tanglish → English</span>
               </div>
 
-              <h1 className="font-display text-4xl font-semibold tracking-tight text-zinc-950 dark:text-white sm:text-6xl lg:text-[4.25rem] leading-[1.05]">
-                Speak anywhere.
+              <h1 className="font-display text-4xl sm:text-6xl lg:text-[4.5rem] font-semibold tracking-[-0.03em] leading-[1.06] text-zinc-950 dark:text-white">
+                Speak naturally.
                 <br />
-                <span className="bg-gradient-to-r from-zinc-950 via-emerald-700 to-emerald-500 dark:from-white dark:via-zinc-200 dark:to-zinc-500 bg-clip-text text-transparent">
-                  Type everywhere.
+                <span className="bg-gradient-to-r from-emerald-500 via-teal-400 to-sky-400 bg-clip-text text-transparent">
+                  Write anywhere offline.
                 </span>
               </h1>
 
-              <p className="mx-auto max-w-2xl text-base sm:text-lg text-zinc-700 dark:text-zinc-400 leading-relaxed">
-                Pearlflow brings fast, system-wide desktop voice dictation with zero subscription.
+              <p className="mx-auto max-w-xl text-base sm:text-lg text-zinc-600 dark:text-zinc-400 leading-relaxed font-normal">
                 Hold{' '}
-                <kbd className="rounded border border-zinc-300 dark:border-white/20 bg-white dark:bg-[#18181B] px-1.5 py-0.5 font-mono text-xs text-zinc-900 dark:text-zinc-100 shadow-xs">
+                <kbd className="rounded-md border border-zinc-300 dark:border-white/15 bg-white dark:bg-white/[0.06] px-2 py-0.5 font-mono text-xs text-zinc-900 dark:text-zinc-100">
                   Right Alt
                 </kbd>{' '}
-                in Antigravity, Gmail, Slack, or Terminal—speak naturally, and release to paste
+                in any Windows app. Speak in English, Tamil, or Tanglish—and release to paste clean,
                 formatted text straight into your cursor.
               </p>
 
-              <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
                 <motion.a
-                  whileHover={{ y: -2 }}
+                  whileHover={{ y: -1 }}
                   whileTap={{ scale: 0.98 }}
                   href={downloadHref}
                   download={isLocalHost ? activeDownload.fileName : undefined}
                   onClick={handleTriggerDownload}
-                  className="inline-flex items-center gap-2 rounded-xl bg-zinc-950 dark:bg-zinc-100 px-6 py-3.5 text-sm font-semibold text-white dark:text-zinc-950 shadow-[0_12px_28px_-6px_rgba(16,185,129,0.32)] dark:shadow-white/5 hover:bg-zinc-800 dark:hover:bg-white transition-colors"
+                  className="inline-flex items-center gap-2 rounded-full bg-zinc-950 dark:bg-white px-7 py-3.5 text-sm font-semibold text-white dark:text-zinc-950 shadow-lg shadow-emerald-500/10 hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-colors"
                 >
                   <Download className="h-4 w-4 text-emerald-400 dark:text-emerald-600" />
-                  <span>Download Windows .exe ({activeDownload.size})</span>
+                  <span>Download for Windows</span>
                 </motion.a>
 
                 <motion.a
-                  whileHover={{ y: -2 }}
+                  whileHover={{ y: -1 }}
                   whileTap={{ scale: 0.98 }}
-                  href="#simulator"
-                  className="inline-flex items-center gap-2 rounded-xl border border-zinc-300/90 dark:border-white/15 bg-white dark:bg-[#111113]/85 px-5 py-3.5 text-sm font-medium text-zinc-900 dark:text-zinc-200 shadow-sm dark:shadow-none backdrop-blur-md hover:border-emerald-500/40 dark:hover:bg-[#18181B] transition-colors"
+                  href="#sandbox"
+                  className="inline-flex items-center gap-2 rounded-full border border-zinc-300 dark:border-white/15 bg-white/80 dark:bg-white/[0.04] px-6 py-3.5 text-sm font-medium text-zinc-900 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors backdrop-blur-md"
                 >
-                  <span>Try Live Simulator</span>
-                  <ArrowRight className="h-4 w-4" />
+                  <span>Try Live Sandbox</span>
+                  <ArrowUpRight className="h-4 w-4" />
                 </motion.a>
-              </div>
 
-              <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 pt-1 text-xs text-zinc-600 dark:text-zinc-400">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/80 dark:bg-transparent px-2.5 py-1 border border-zinc-200/80 dark:border-0 shadow-2xs dark:shadow-none">
-                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-500" />
-                  Local Whisper ONNX ($0)
-                </span>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/80 dark:bg-transparent px-2.5 py-1 border border-zinc-200/80 dark:border-0 shadow-2xs dark:shadow-none">
-                  <Zap className="h-3.5 w-3.5 text-amber-500" />
-                  450 ms AudioWorklet Pre-Roll
-                </span>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/80 dark:bg-transparent px-2.5 py-1 border border-zinc-200/80 dark:border-0 shadow-2xs dark:shadow-none">
-                  <Code2 className="h-3.5 w-3.5 text-zinc-700 dark:text-zinc-400" />
-                  Non-Stealing Always-On-Top Pill
-                </span>
+                <button
+                  type="button"
+                  onClick={handleNativeShare}
+                  className="inline-flex items-center gap-2 rounded-full border border-zinc-300 dark:border-white/15 bg-white/80 dark:bg-white/[0.04] px-5 py-3.5 text-sm font-medium text-zinc-700 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-white/[0.08] transition-colors backdrop-blur-md"
+                >
+                  <Share2 className="h-4 w-4" />
+                  <span>Share</span>
+                </button>
               </div>
             </motion.div>
           </div>
         </section>
 
-        {/* Interactive Desktop Workflow Simulator */}
-        <section id="simulator" className="mx-auto max-w-6xl px-6 py-16">
+        {/* Clean Interactive Studio Sandbox */}
+        <section id="sandbox" className="mx-auto max-w-6xl px-6 pb-20">
           <motion.div
-            initial={{ opacity: 0, y: 20 }}
+            initial={{ opacity: 0, y: 18 }}
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true, amount: 0.15 }}
             transition={{ duration: 0.5 }}
-            className="rounded-3xl border border-zinc-200/95 dark:border-white/10 bg-white dark:bg-[#111113] p-5 sm:p-8 shadow-[0_2px_8px_rgba(9,9,11,0.04),0_22px_50px_-14px_rgba(9,9,11,0.12)] dark:shadow-sm space-y-6"
+            className="rounded-3xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121317] p-5 sm:p-8 shadow-sm dark:shadow-2xl space-y-6"
           >
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="space-y-1.5 max-w-xl">
-                <span className="font-mono text-[11px] uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                  Interactive Studio Sandbox
-                </span>
-                <h2 className="text-2xl sm:text-3xl font-semibold text-zinc-950 dark:text-white">
-                  See every OS trick work together
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-1">
+                <h2 className="font-display text-xl sm:text-2xl font-semibold text-zinc-950 dark:text-white">
+                  Try it right here
                 </h2>
                 <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                  Switch target apps, click voice command chips, or hold{' '}
-                  <kbd className="rounded border border-zinc-300 dark:border-white/15 bg-[#FAFAFA] dark:bg-[#09090B] px-1.5 py-0.5 font-mono text-[11px]">
+                  Pick a target app—or try <strong className="font-medium text-zinc-900 dark:text-zinc-200">Tamil / Tanglish</strong>—and hold{' '}
+                  <kbd className="rounded border border-zinc-300 dark:border-white/15 bg-zinc-50 dark:bg-white/[0.05] px-1.5 py-0.5 font-mono text-[11px]">
                     Space
                   </kbd>{' '}
-                  to see Pearlflow format and inject directly into the focused window.
+                  to test live formatting.
                 </p>
               </div>
 
-              {/* Target App Switcher with Shared-Layout Sliding Pill */}
-              <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-zinc-200 dark:border-white/10 bg-[#FAFAFA] dark:bg-[#09090B] p-1">
+              <div className="inline-flex flex-wrap items-center gap-1 rounded-full border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-[#0B0C0E] p-1">
                 {SIM_APPS.map((app) => {
                   const Icon = app.icon;
                   const active = app.id === selectedAppId;
@@ -736,7 +854,7 @@ export const ShowcaseApp: React.FC = () => {
                       key={app.id}
                       type="button"
                       onClick={() => handleSelectApp(app)}
-                      className={`relative inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                      className={`relative inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
                         active
                           ? 'text-white dark:text-zinc-950'
                           : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
@@ -746,7 +864,7 @@ export const ShowcaseApp: React.FC = () => {
                         <motion.span
                           layoutId="sim-app-pill"
                           transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                          className="absolute inset-0 rounded-lg bg-zinc-900 dark:bg-zinc-100"
+                          className="absolute inset-0 rounded-full bg-zinc-950 dark:bg-white"
                         />
                       )}
                       <Icon className="relative z-10 h-3.5 w-3.5" />
@@ -758,21 +876,21 @@ export const ShowcaseApp: React.FC = () => {
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              {/* Left Column: Spoken Input, Command Chips & Rule Toggles */}
-              <div className="lg:col-span-5 space-y-4 rounded-2xl border border-zinc-200 dark:border-white/10 bg-[#FAFAFA] dark:bg-[#09090B] p-4 sm:p-5">
+              {/* Input Controls */}
+              <div className="lg:col-span-5 space-y-4 rounded-2xl border border-zinc-200/80 dark:border-white/[0.07] bg-zinc-50/70 dark:bg-[#0B0C0E] p-4 sm:p-5">
                 <div className="flex items-center justify-between gap-2">
                   <label
                     htmlFor="sim-raw-input"
                     className="text-xs font-medium text-zinc-600 dark:text-zinc-400"
                   >
-                    Spoken Raw Transcript
+                    Spoken Input ({activeApp.tanglish ? 'Tamil / Tanglish' : 'Raw Speech'})
                   </label>
                   <button
                     type="button"
                     onClick={() => setRawTranscript(activeApp.sampleRaw)}
                     className="text-[11px] font-mono text-zinc-500 hover:text-zinc-900 dark:hover:text-white transition-colors"
                   >
-                    Reset sample
+                    Reset
                   </button>
                 </div>
 
@@ -781,51 +899,45 @@ export const ShowcaseApp: React.FC = () => {
                   rows={4}
                   value={rawTranscript}
                   onChange={(e) => setRawTranscript(e.target.value)}
-                  className="w-full rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#111113] p-3 text-xs leading-relaxed text-zinc-800 dark:text-zinc-200 focus:border-zinc-400 dark:focus:border-white/30 focus:outline-none"
+                  className="w-full rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#121317] p-3 text-xs leading-relaxed text-zinc-800 dark:text-zinc-200 focus:border-zinc-400 dark:focus:border-white/30 focus:outline-none"
                 />
 
-                {/* Clickable Voice Command Chips */}
-                <div className="space-y-1.5">
-                  <span className="block text-[11px] font-mono text-zinc-500 dark:text-zinc-400">
-                    Click to inject spoken command:
-                  </span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {VOICE_COMMAND_CHIPS.map((chip) => (
-                      <button
-                        key={chip.label}
-                        type="button"
-                        onClick={() => handleAppendCommand(chip.snippet)}
-                        className="rounded-lg border border-zinc-200 dark:border-white/12 bg-white dark:bg-[#111113] px-2.5 py-1 font-mono text-[11px] text-zinc-700 dark:text-zinc-300 hover:border-emerald-500/50 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors"
-                      >
-                        {chip.label}
-                      </button>
-                    ))}
-                  </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {VOICE_COMMAND_CHIPS.map((chip) => (
+                    <button
+                      key={chip.label}
+                      type="button"
+                      onClick={() => handleAppendCommand(chip.snippet)}
+                      className="rounded-full border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#121317] px-2.5 py-1 font-mono text-[11px] text-zinc-700 dark:text-zinc-300 hover:border-emerald-500/50 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors"
+                    >
+                      {chip.label}
+                    </button>
+                  ))}
                 </div>
 
-                <div className="space-y-2.5 pt-2 border-t border-zinc-200 dark:border-white/10 text-xs">
+                <div className="space-y-2.5 pt-3 border-t border-zinc-200 dark:border-white/[0.07] text-xs">
                   <label className="flex items-center justify-between gap-3 cursor-pointer">
                     <span className="text-zinc-700 dark:text-zinc-300">
-                      Auto-Tone by Active App ({activeApp.tone})
+                      Auto-Tone ({activeApp.tone})
                     </span>
                     <input
                       type="checkbox"
                       checked={autoToneEnabled}
                       onChange={(e) => setAutoToneEnabled(e.target.checked)}
-                      className="h-4 w-4 accent-zinc-900 dark:accent-zinc-100"
+                      className="h-4 w-4 accent-zinc-900 dark:accent-white"
                     />
                   </label>
 
                   {!autoToneEnabled && (
-                    <div className="grid grid-cols-4 gap-1 rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#111113] p-1">
+                    <div className="grid grid-cols-4 gap-1 rounded-full border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#121317] p-1">
                       {(['clean', 'email', 'chat', 'code'] as ToneMode[]).map((t) => (
                         <button
                           key={t}
                           type="button"
                           onClick={() => setManualTone(t)}
-                          className={`rounded py-1 text-[11px] font-medium capitalize transition-colors ${
+                          className={`rounded-full py-1 text-[11px] font-medium capitalize transition-colors ${
                             manualTone === t
-                              ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
+                              ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950'
                               : 'text-zinc-500 dark:text-zinc-400'
                           }`}
                         >
@@ -837,25 +949,25 @@ export const ShowcaseApp: React.FC = () => {
 
                   <label className="flex items-center justify-between gap-3 cursor-pointer">
                     <span className="text-zinc-700 dark:text-zinc-300">
-                      Strip Verbal Fillers (um, uh)
+                      Strip Fillers (um, uh, machan)
                     </span>
                     <input
                       type="checkbox"
                       checked={removeFillers}
                       onChange={(e) => setRemoveFillers(e.target.checked)}
-                      className="h-4 w-4 accent-zinc-900 dark:accent-zinc-100"
+                      className="h-4 w-4 accent-zinc-900 dark:accent-white"
                     />
                   </label>
 
                   <label className="flex items-center justify-between gap-3 cursor-pointer">
                     <span className="text-zinc-700 dark:text-zinc-300">
-                      Custom Dictionary (Pearlflow, Next.js, PostgreSQL)
+                      Custom Dictionary &amp; Tech Terms
                     </span>
                     <input
                       type="checkbox"
                       checked={useDictionary}
                       onChange={(e) => setUseDictionary(e.target.checked)}
-                      className="h-4 w-4 accent-zinc-900 dark:accent-zinc-100"
+                      className="h-4 w-4 accent-zinc-900 dark:accent-white"
                     />
                   </label>
 
@@ -863,23 +975,23 @@ export const ShowcaseApp: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setUseLiveMic((v) => !v)}
-                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors ${
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-medium transition-colors ${
                         useLiveMic
                           ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                          : 'border-zinc-200 dark:border-white/12 bg-white dark:bg-[#111113] text-zinc-600 dark:text-zinc-400'
+                          : 'border-zinc-200 dark:border-white/10 bg-white dark:bg-[#121317] text-zinc-600 dark:text-zinc-400'
                       }`}
                     >
                       {useLiveMic ? <Mic className="h-3 w-3" /> : <MicOff className="h-3 w-3" />}
-                      <span>{useLiveMic ? 'Live Mic Waveform: On' : 'Use Real Mic Waveform'}</span>
+                      <span>{useLiveMic ? 'Live Mic On' : 'Real Mic Waveform'}</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setSoundEnabled((s) => !s)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 dark:border-white/12 bg-white dark:bg-[#111113] px-2.5 py-1.5 text-[11px] text-zinc-600 dark:text-zinc-400"
+                      className="inline-flex items-center gap-1 rounded-full border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#121317] px-3 py-1.5 text-[11px] text-zinc-600 dark:text-zinc-400"
                     >
                       <Volume2 className="h-3 w-3" />
-                      <span>{soundEnabled ? 'Chimes On' : 'Muted'}</span>
+                      <span>{soundEnabled ? 'Sound On' : 'Muted'}</span>
                     </button>
                   </div>
 
@@ -889,16 +1001,15 @@ export const ShowcaseApp: React.FC = () => {
                 </div>
               </div>
 
-              {/* Right Column: 3D-Tilt Desktop Window Mockup + Animated Non-Stealing Pill */}
+              {/* Target App Preview */}
               <div className="lg:col-span-7 flex flex-col gap-3" style={{ perspective: 1200 }}>
                 <motion.div
                   onPointerMove={handleMockupPointerMove}
                   onPointerLeave={handleMockupPointerLeave}
                   style={{ rotateX: springTiltX, rotateY: springTiltY }}
-                  className="flex-1 flex flex-col justify-between rounded-2xl border border-zinc-200 dark:border-white/12 bg-[#FAFAFA] dark:bg-[#09090B] overflow-hidden shadow-xl"
+                  className="flex-1 flex flex-col justify-between rounded-2xl border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-[#0B0C0E] overflow-hidden shadow-lg"
                 >
-                  {/* Window Title Bar */}
-                  <div className="flex items-center justify-between border-b border-zinc-200 dark:border-white/10 bg-white dark:bg-[#141417] px-4 py-2.5">
+                  <div className="flex items-center justify-between border-b border-zinc-200 dark:border-white/[0.07] bg-white dark:bg-[#14151A] px-4 py-2.5">
                     <div className="flex items-center gap-2">
                       <span className="h-2.5 w-2.5 rounded-full bg-zinc-300 dark:bg-zinc-700" />
                       <span className="h-2.5 w-2.5 rounded-full bg-zinc-300 dark:bg-zinc-700" />
@@ -907,14 +1018,13 @@ export const ShowcaseApp: React.FC = () => {
                         {activeApp.windowTitle}
                       </span>
                     </div>
-                    <span className="rounded-md bg-zinc-100 dark:bg-white/10 px-2 py-0.5 font-mono text-[10px] text-zinc-600 dark:text-zinc-300">
-                      Auto-Tone: {effectiveTone}
+                    <span className="rounded-full bg-zinc-100 dark:bg-white/10 px-2.5 py-0.5 font-mono text-[10px] text-zinc-600 dark:text-zinc-300">
+                      {activeApp.tanglish ? 'Tamil/Tanglish → EN' : `Tone: ${effectiveTone}`}
                     </span>
                   </div>
 
-                  {/* Focused Text Field */}
                   <div className="p-5 flex-1 min-h-[210px] flex flex-col justify-between gap-4">
-                    <div className="rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#111113] p-4 min-h-[130px] text-sm leading-relaxed text-zinc-800 dark:text-zinc-100 whitespace-pre-wrap">
+                    <div className="rounded-xl border border-zinc-200 dark:border-white/[0.07] bg-white dark:bg-[#121317] p-4 min-h-[130px] text-sm leading-relaxed text-zinc-800 dark:text-zinc-100 whitespace-pre-wrap">
                       <AnimatePresence mode="wait">
                         {appOutputs[selectedAppId] ? (
                           <motion.span
@@ -935,25 +1045,23 @@ export const ShowcaseApp: React.FC = () => {
                       <span className="inline-block w-0.5 h-4 ml-0.5 align-middle bg-emerald-500 animate-pulse" />
                     </div>
 
-                    {/* Non-Stealing Overlay Pill */}
                     <div className="space-y-2">
                       <AnimatePresence>
                         {(isSimListening || pillToast) && (
                           <motion.div
-                            initial={{ opacity: 0, y: 8, scale: 0.98 }}
-                            animate={{ opacity: 1, y: 0, scale: 1 }}
-                            exit={{ opacity: 0, y: 6, scale: 0.98 }}
-                            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                            className="rounded-xl border border-zinc-200 dark:border-white/15 bg-white/95 dark:bg-[#141417]/95 px-3.5 py-2 text-xs shadow-lg backdrop-blur-md"
+                            initial={{ opacity: 0, y: 6 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: 4 }}
+                            className="rounded-xl border border-zinc-200 dark:border-white/12 bg-white/95 dark:bg-[#14151A]/95 px-3.5 py-2 text-xs shadow-lg backdrop-blur-md"
                           >
                             {isSimListening ? (
                               <div className="space-y-0.5">
                                 <span className="font-mono text-[10px] uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                                  Listening · Target → {activeApp.name}
+                                  Listening · {activeApp.name}
                                 </span>
                                 <p className="text-zinc-700 dark:text-zinc-200 line-clamp-2">
                                   {useLiveMic
-                                    ? 'Live microphone active — click Release & Paste when finished...'
+                                    ? 'Live microphone active — click Release & Paste when done...'
                                     : liveStreamText || '...'}
                                 </p>
                               </div>
@@ -967,16 +1075,16 @@ export const ShowcaseApp: React.FC = () => {
                         )}
                       </AnimatePresence>
 
-                      <div className="flex items-center justify-between gap-3 rounded-2xl border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#141417] px-3 py-2 shadow-xl">
+                      <div className="flex items-center justify-between gap-3 rounded-full border border-zinc-200 dark:border-white/12 bg-white dark:bg-[#14151A] px-3 py-2 shadow-md">
                         <button
                           type="button"
                           onClick={() =>
                             isSimListening ? stopSimulation(true) : startSimulation()
                           }
-                          className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                          className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                             isSimListening
                               ? 'bg-red-600 text-white hover:bg-red-500'
-                              : 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-white'
+                              : 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-zinc-200'
                           }`}
                         >
                           {isSimListening ? (
@@ -987,17 +1095,17 @@ export const ShowcaseApp: React.FC = () => {
                           ) : (
                             <>
                               <Mic className="h-3.5 w-3.5" />
-                              <span>Simulate Dictation</span>
+                              <span>Simulate</span>
                             </>
                           )}
                         </button>
 
-                        <div className="flex flex-1 items-center justify-center gap-0.5 h-6 overflow-hidden">
+                        <div className="flex flex-1 items-center justify-center gap-0.5 h-5 overflow-hidden">
                           {simBars.map((lvl, idx) => (
                             <span
                               key={idx}
                               style={{ transform: `scaleY(${lvl})` }}
-                              className={`h-5 w-1 rounded-full origin-center transition-transform duration-75 ${
+                              className={`h-4 w-1 rounded-full origin-center transition-transform duration-75 ${
                                 isSimListening
                                   ? 'bg-emerald-500 dark:bg-emerald-400'
                                   : 'bg-zinc-300 dark:bg-zinc-700'
@@ -1006,22 +1114,19 @@ export const ShowcaseApp: React.FC = () => {
                           ))}
                         </div>
 
-                        <div className="hidden sm:flex items-center gap-1.5 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
-                          <kbd className="rounded border border-zinc-300 dark:border-white/15 bg-[#FAFAFA] dark:bg-[#09090B] px-1.5 py-0.5 text-zinc-800 dark:text-zinc-200">
-                            Right Alt
-                          </kbd>
-                        </div>
+                        <kbd className="hidden sm:inline-block rounded-full border border-zinc-200 dark:border-white/12 bg-zinc-50 dark:bg-[#0B0C0E] px-2.5 py-0.5 font-mono text-[10px] text-zinc-600 dark:text-zinc-300">
+                          Right Alt
+                        </kbd>
                       </div>
                     </div>
                   </div>
                 </motion.div>
 
-                {/* Live 3-Step OS Pipeline Status */}
                 <div className="grid grid-cols-3 gap-2 text-[11px] font-mono">
                   {[
-                    { id: 'listening', label: '1. Hook + 350ms Audio' },
-                    { id: 'context', label: `2. Context (${activeApp.name})` },
-                    { id: 'pasted', label: '3. Ctrl+V + Restore' },
+                    { id: 'listening', label: '1. Global Hook' },
+                    { id: 'context', label: `2. ${activeApp.tanglish ? 'Tamil → EN' : activeApp.name}` },
+                    { id: 'pasted', label: '3. Auto-Paste' },
                   ].map((step) => {
                     const active =
                       pipelineStage === step.id ||
@@ -1029,10 +1134,10 @@ export const ShowcaseApp: React.FC = () => {
                     return (
                       <div
                         key={step.id}
-                        className={`rounded-lg border px-2.5 py-1.5 text-center transition-colors ${
+                        className={`rounded-full border px-3 py-1.5 text-center transition-colors ${
                           active
                             ? 'border-emerald-500/45 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                            : 'border-zinc-200 dark:border-white/10 bg-[#FAFAFA] dark:bg-[#09090B] text-zinc-500 dark:text-zinc-400'
+                            : 'border-zinc-200 dark:border-white/[0.07] bg-white dark:bg-[#121317] text-zinc-500 dark:text-zinc-400'
                         }`}
                       >
                         {step.label}
@@ -1045,41 +1150,34 @@ export const ShowcaseApp: React.FC = () => {
           </motion.div>
         </section>
 
-        {/* 4 OS-Level Tricks Spotlight Bento Grid */}
-        <section id="architecture" className="mx-auto max-w-6xl px-6 py-14">
-          <div className="max-w-2xl space-y-2 mb-8">
-            <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-              Native Desktop Architecture
-            </span>
-            <h2 className="text-2xl sm:text-3xl font-semibold text-zinc-950 dark:text-white">
-              Four OS-level tricks under the hood
+        {/* Clean Google-Style 3-Pillar Bento */}
+        <section id="features" className="mx-auto max-w-6xl px-6 py-12">
+          <div className="text-center max-w-2xl mx-auto mb-10 space-y-2">
+            <h2 className="font-display text-2xl sm:text-4xl font-semibold tracking-tight text-zinc-950 dark:text-white">
+              Fast, private, built for every voice.
             </h2>
-            <p className="text-sm text-zinc-600 dark:text-zinc-400">
-              Built with Electron, prebuilt N-API hooks, and direct Win32/macOS bindings so
-              dictation works inside every app—not just a browser tab.
+            <p className="text-sm sm:text-base text-zinc-600 dark:text-zinc-400">
+              Everything runs locally on your laptop—from global hotkeys to Tamil &amp; Tanglish translation.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {OS_PILLARS.map((pillar, idx) => {
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {CORE_PILLARS.map((pillar, idx) => {
               const Icon = pillar.icon;
               return (
-                <SpotlightCard key={pillar.num} delay={idx * 0.06} className="p-6">
-                  <div className="space-y-3">
+                <SpotlightCard key={pillar.title} delay={idx * 0.06} className="p-7 rounded-3xl">
+                  <div className="space-y-4">
                     <div className="flex items-center justify-between">
-                      <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-500/25 dark:border-white/10 bg-emerald-50/85 dark:bg-[#09090B] text-emerald-700 dark:text-zinc-200">
-                        <Icon className="h-4 w-4" />
+                      <div className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                        <Icon className="h-5 w-5" />
                       </div>
-                      <span className="font-mono text-xs text-zinc-400">{pillar.num}</span>
+                      <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                        {pillar.eyebrow}
+                      </span>
                     </div>
-                    <div>
-                      <h3 className="text-base font-semibold text-zinc-950 dark:text-white">
-                        {pillar.title}
-                      </h3>
-                      <p className="font-mono text-[11px] text-emerald-600 dark:text-emerald-400 mt-0.5">
-                        {pillar.detail}
-                      </p>
-                    </div>
+                    <h3 className="font-display text-lg font-semibold text-zinc-950 dark:text-white">
+                      {pillar.title}
+                    </h3>
                     <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
                       {pillar.description}
                     </p>
@@ -1090,65 +1188,21 @@ export const ShowcaseApp: React.FC = () => {
           </div>
         </section>
 
-        {/* Offline ONNX CPU Models */}
-        <section id="engines" className="mx-auto max-w-6xl px-6 py-12">
-          <div className="max-w-2xl space-y-2 mb-8">
-            <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-              100% Offline ONNX Runtime
-            </span>
-            <h2 className="text-2xl sm:text-3xl font-semibold text-zinc-950 dark:text-white">
-              Runs locally on your CPU. Zero cloud dependency.
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {SPEECH_ENGINES.map((engine, idx) => (
-              <SpotlightCard key={engine.name} delay={idx * 0.06} className="p-6">
-                <div className="flex h-full flex-col justify-between space-y-5">
-                  <div className="space-y-2.5">
-                    <span className="inline-block rounded-full border border-emerald-500/25 dark:border-white/12 bg-emerald-50/90 dark:bg-[#09090B] px-2.5 py-0.5 font-mono text-[11px] font-medium text-emerald-800 dark:text-zinc-300">
-                      {engine.badge}
-                    </span>
-                    <h3 className="text-base font-semibold text-zinc-950 dark:text-white">
-                      {engine.name}
-                    </h3>
-                    <p className="font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
-                      {engine.metric}
-                    </p>
-                    <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
-                      {engine.detail}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2 border-t border-zinc-200 dark:border-white/10 pt-3 text-xs text-zinc-500 dark:text-zinc-400">
-                    <Cpu className="h-3.5 w-3.5 shrink-0" />
-                    <span>{engine.privacy}</span>
-                  </div>
-                </div>
-              </SpotlightCard>
-            ))}
-          </div>
-        </section>
-
-        {/* Download Hub */}
-        <section id="download" className="mx-auto max-w-6xl px-6 py-16">
-          <SpotlightCard className="p-6 sm:p-10">
-            <div className="space-y-8">
-              <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
-                <div className="space-y-2 max-w-xl">
-                  <span className="font-mono text-[11px] uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                    Download Pearlflow Desktop
-                  </span>
-                  <h2 className="text-2xl sm:text-3xl font-semibold text-zinc-950 dark:text-white">
-                    Ready for Windows 10 &amp; 11
+        {/* Minimal Download Section */}
+        <section id="download" className="mx-auto max-w-4xl px-6 py-16">
+          <SpotlightCard className="p-6 sm:p-10 rounded-3xl">
+            <div className="space-y-7">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <div className="space-y-1">
+                  <h2 className="font-display text-2xl sm:text-3xl font-semibold text-zinc-950 dark:text-white">
+                    Download Pearlflow v1.1.0
                   </h2>
                   <p className="text-sm text-zinc-600 dark:text-zinc-400">
-                    Choose the standard Windows installer or zero-install portable .exe. Completely
-                    free, no subscription or account needed.
+                    Free for Windows 10 &amp; 11. No account or subscription required.
                   </p>
                 </div>
 
-                {/* Shared-Layout Flavor Switcher */}
-                <div className="inline-flex rounded-xl border border-zinc-200 dark:border-white/10 bg-[#FAFAFA] dark:bg-[#09090B] p-1 self-start">
+                <div className="inline-flex rounded-full border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-[#0B0C0E] p-1 self-start">
                   {(['installer', 'portable'] as DownloadFlavor[]).map((flavor) => {
                     const active = selectedFlavor === flavor;
                     return (
@@ -1156,7 +1210,7 @@ export const ShowcaseApp: React.FC = () => {
                         key={flavor}
                         type="button"
                         onClick={() => setSelectedFlavor(flavor)}
-                        className={`relative rounded-lg px-4 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                        className={`relative rounded-full px-4 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                           active
                             ? 'text-white dark:text-zinc-950'
                             : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
@@ -1166,7 +1220,7 @@ export const ShowcaseApp: React.FC = () => {
                           <motion.span
                             layoutId="download-flavor-pill"
                             transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                            className="absolute inset-0 rounded-lg bg-zinc-900 dark:bg-zinc-100"
+                            className="absolute inset-0 rounded-full bg-zinc-950 dark:bg-white"
                           />
                         )}
                         <span className="relative z-10">
@@ -1178,13 +1232,13 @@ export const ShowcaseApp: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-zinc-200 dark:border-white/10 bg-[#FAFAFA] dark:bg-[#09090B] p-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-[#0B0C0E] p-5">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2.5">
                     <span className="text-sm font-semibold text-zinc-900 dark:text-white">
                       {activeDownload.fileName}
                     </span>
-                    <span className="rounded bg-zinc-200/80 dark:bg-white/10 px-2 py-0.5 font-mono text-[11px] text-zinc-700 dark:text-zinc-300">
+                    <span className="rounded-full bg-zinc-200/80 dark:bg-white/10 px-2.5 py-0.5 font-mono text-[11px] text-zinc-700 dark:text-zinc-300">
                       {activeDownload.size}
                     </span>
                   </div>
@@ -1192,17 +1246,15 @@ export const ShowcaseApp: React.FC = () => {
                 </div>
 
                 <motion.a
-                  whileHover={{ y: -2 }}
+                  whileHover={{ y: -1 }}
                   whileTap={{ scale: 0.98 }}
                   href={downloadHref}
                   download={isLocalHost ? activeDownload.fileName : undefined}
                   onClick={handleTriggerDownload}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-950 dark:bg-zinc-100 px-5 py-3 text-xs font-semibold text-white dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-white transition-colors whitespace-nowrap shrink-0 shadow-[0_10px_24px_-6px_rgba(16,185,129,0.3)] dark:shadow-md"
+                  className="inline-flex items-center justify-center gap-2 rounded-full bg-zinc-950 dark:bg-white px-6 py-3 text-xs font-semibold text-white dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0"
                 >
                   <Download className="h-4 w-4 text-emerald-400 dark:text-emerald-600" />
-                  <span>
-                    Download {selectedFlavor === 'installer' ? 'Setup .exe' : 'Portable .exe'}
-                  </span>
+                  <span>Download .exe</span>
                 </motion.a>
               </div>
 
@@ -1212,7 +1264,7 @@ export const ShowcaseApp: React.FC = () => {
                     initial={{ opacity: 0, y: 6 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -6 }}
-                    className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-50 dark:bg-emerald-500/10 px-4 py-2.5 text-xs font-medium text-emerald-700 dark:text-emerald-300"
+                    className="flex items-center gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-50 dark:bg-emerald-500/10 px-4 py-2.5 text-xs font-medium text-emerald-700 dark:text-emerald-300"
                   >
                     <Check className="h-4 w-4 shrink-0" />
                     <span>{downloadToast}</span>
@@ -1220,29 +1272,29 @@ export const ShowcaseApp: React.FC = () => {
                 )}
               </AnimatePresence>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-zinc-200 dark:border-white/10 text-xs text-zinc-600 dark:text-zinc-400">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-zinc-200 dark:border-white/[0.07] text-xs text-zinc-600 dark:text-zinc-400">
                 <div>
                   <span className="font-mono text-zinc-900 dark:text-zinc-100 font-semibold">
-                    01. Run the .exe
+                    01 · Install &amp; Open
                   </span>
                   <p className="mt-1">
-                    If Windows SmartScreen prompts on an unsigned local build, click More info → Run anyway.
+                    Run the installer (click More info → Run anyway if SmartScreen prompts).
                   </p>
                 </div>
                 <div>
                   <span className="font-mono text-zinc-900 dark:text-zinc-100 font-semibold">
-                    02. Load ONNX Model
+                    02 · Pick Language &amp; Model
                   </span>
                   <p className="mt-1">
-                    Download your preferred Offline Whisper ONNX model once (~75 MB Base or ~245 MB Small) in Settings.
+                    Load Base (~75 MB) for English, or Small (~245 MB) for Tamil / Tanglish → English.
                   </p>
                 </div>
                 <div>
                   <span className="font-mono text-zinc-900 dark:text-zinc-100 font-semibold">
-                    03. Hold Right Alt
+                    03 · Hold Right Alt
                   </span>
                   <p className="mt-1">
-                    Dictate inside Antigravity, Gmail, Slack, or Notepad and release to paste automatically.
+                    Speak in any app and release to paste formatted English straight into your cursor.
                   </p>
                 </div>
               </div>
@@ -1250,73 +1302,233 @@ export const ShowcaseApp: React.FC = () => {
           </SpotlightCard>
         </section>
 
-        <section id="faq" className="mx-auto max-w-6xl px-6 pb-16">
-          <div className="mb-6">
-            <p className="font-mono text-xs uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400">
-              FAQ · Quick Answers
-            </p>
-            <h2 className="text-2xl sm:text-3xl font-semibold text-zinc-950 dark:text-white mt-1">
-              Frequently Asked Questions
-            </h2>
-          </div>
+        {/* Bottom Website Traction & Share Strip */}
+        <section id="traction" className="mx-auto max-w-6xl px-6 pb-14">
+          <div className="rounded-3xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#121317] p-6 sm:p-8 space-y-6">
+            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-2 text-xs font-mono text-emerald-600 dark:text-emerald-400">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                  <span>
+                    {traction.syncedOnline ? 'Live Website & GitHub Traction' : 'Traction Snapshot (Offline Cache)'}
+                  </span>
+                </div>
+                <h2 className="font-display text-xl sm:text-2xl font-semibold text-zinc-950 dark:text-white">
+                  Help spread free offline voice dictation
+                </h2>
+              </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <SpotlightCard className="rounded-2xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#111113] p-5 shadow-sm dark:shadow-none">
-              <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">
-                Is Pearlflow really 100% offline and free?
-              </h3>
-              <p className="mt-2 text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
-                Yes. Pearlflow runs local ONNX Whisper models directly on your CPU with zero API keys,
-                subscriptions, or cloud audio uploads.
-              </p>
-            </SpotlightCard>
+              {/* Share Action Pills */}
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleNativeShare}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-zinc-950 dark:bg-white px-4 py-2 text-xs font-semibold text-white dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-colors"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                  <span>Share Pearlflow</span>
+                </button>
 
-            <SpotlightCard className="rounded-2xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#111113] p-5 shadow-sm dark:shadow-none">
-              <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">
-                How do I dictate into any Windows app with Pearlflow?
-              </h3>
-              <p className="mt-2 text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
-                Install Pearlflow, choose an offline Whisper model once in Settings, then hold Right Alt
-                (or Ctrl+Shift+D / F8) inside any app. Releasing automatically pastes
-                formatted text.
-              </p>
-            </SpotlightCard>
+                <button
+                  type="button"
+                  onClick={handleCopyShareLink}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 dark:border-white/12 bg-zinc-50 dark:bg-[#0B0C0E] px-3.5 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition-colors"
+                >
+                  {linkCopied ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-500" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  <span>{linkCopied ? 'Copied' : 'Copy Link'}</span>
+                </button>
 
-            <SpotlightCard className="rounded-2xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#111113] p-5 shadow-sm dark:shadow-none">
-              <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">
-                How do I close or hide the Pearlflow floating pill?
-              </h3>
-              <p className="mt-2 text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
-                Releasing Right Alt, right-clicking the 3-icon capsule, or pressing Esc stops or hides active dictation, and right-clicking
-                the Pearlflow system tray icon lets you toggle the mini capsule or quit the app.
-              </p>
-            </SpotlightCard>
+                <a
+                  href={`https://twitter.com/intent/tweet?text=${encodedShareText}&url=${encodedShareUrl}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => recordShare('X')}
+                  aria-label="Share on X"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 dark:border-white/12 bg-zinc-50 dark:bg-[#0B0C0E] px-3.5 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition-colors"
+                >
+                  <span>X / Twitter</span>
+                </a>
 
-            <SpotlightCard className="rounded-2xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#111113] p-5 shadow-sm dark:shadow-none">
-              <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">
-                Which offline Whisper ONNX models are supported?
-              </h3>
-              <p className="mt-2 text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
-                Pearlflow supports Whisper Tiny (~40 MB), Whisper Base (~75 MB, recommended), and
-                Whisper Small (~245 MB) quantized for fast CPU inference.
+                <a
+                  href={`https://wa.me/?text=${encodedShareText}%20${encodedShareUrl}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => recordShare('WhatsApp')}
+                  aria-label="Share on WhatsApp"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 dark:border-white/12 bg-zinc-50 dark:bg-[#0B0C0E] px-3.5 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition-colors"
+                >
+                  <MessageCircle className="h-3.5 w-3.5 text-emerald-500" />
+                  <span>WhatsApp</span>
+                </a>
+
+                <a
+                  href={`https://www.linkedin.com/sharing/share-offsite/?url=${encodedShareUrl}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => recordShare('LinkedIn')}
+                  aria-label="Share on LinkedIn"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 dark:border-white/12 bg-zinc-50 dark:bg-[#0B0C0E] px-3.5 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition-colors"
+                >
+                  <Linkedin className="h-3.5 w-3.5 text-sky-500" />
+                  <span>LinkedIn</span>
+                </a>
+              </div>
+            </div>
+
+            {shareToast && (
+              <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                {shareToast}
               </p>
-            </SpotlightCard>
+            )}
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-zinc-200 dark:border-white/[0.07]">
+              <div className="rounded-2xl border border-zinc-200/80 dark:border-white/[0.07] bg-zinc-50 dark:bg-[#0B0C0E] p-4">
+                <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                  <Eye className="h-3.5 w-3.5 text-sky-400" />
+                  <span>Website Visits</span>
+                </div>
+                <p className="mt-1.5 font-display text-2xl font-semibold tabular-nums text-zinc-950 dark:text-white">
+                  {traction.visits.toLocaleString()}
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-zinc-200/80 dark:border-white/[0.07] bg-zinc-50 dark:bg-[#0B0C0E] p-4">
+                <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                  <Share2 className="h-3.5 w-3.5 text-emerald-400" />
+                  <span>Shares</span>
+                </div>
+                <p className="mt-1.5 font-display text-2xl font-semibold tabular-nums text-zinc-950 dark:text-white">
+                  {traction.shares.toLocaleString()}
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-zinc-200/80 dark:border-white/[0.07] bg-zinc-50 dark:bg-[#0B0C0E] p-4">
+                <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                  <Download className="h-3.5 w-3.5 text-violet-400" />
+                  <span>App Downloads</span>
+                </div>
+                <p className="mt-1.5 font-display text-2xl font-semibold tabular-nums text-zinc-950 dark:text-white">
+                  {traction.downloads.toLocaleString()}
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-zinc-200/80 dark:border-white/[0.07] bg-zinc-50 dark:bg-[#0B0C0E] p-4">
+                <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                  <Star className="h-3.5 w-3.5 text-amber-400" />
+                  <span>GitHub Stars</span>
+                </div>
+                <p className="mt-1.5 font-display text-2xl font-semibold tabular-nums text-zinc-950 dark:text-white">
+                  {traction.stars.toLocaleString()}
+                </p>
+              </div>
+            </div>
           </div>
         </section>
       </main>
 
-      <footer className="border-t border-zinc-200 dark:border-white/10 py-8 px-6">
+      {/* Share Modal */}
+      <AnimatePresence>
+        {shareModalOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+            onClick={() => setShareModalOpen(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-3xl border border-zinc-200 dark:border-white/12 bg-white dark:bg-[#121317] p-6 shadow-2xl space-y-5"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="font-display text-lg font-semibold text-zinc-950 dark:text-white">
+                  Share Pearlflow
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setShareModalOpen(false)}
+                  aria-label="Close share dialog"
+                  className="rounded-full p-1.5 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-white/10 hover:text-zinc-900 dark:hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                {SHARE_TEXT}
+              </p>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleCopyShareLink}
+                  className="flex items-center justify-center gap-2 rounded-2xl border border-zinc-200 dark:border-white/12 bg-zinc-50 dark:bg-[#0B0C0E] px-4 py-3 text-xs font-medium text-zinc-800 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-white/[0.06]"
+                >
+                  {linkCopied ? (
+                    <Check className="h-4 w-4 text-emerald-500" />
+                  ) : (
+                    <Copy className="h-4 w-4" />
+                  )}
+                  <span>{linkCopied ? 'Link Copied!' : 'Copy Share Link'}</span>
+                </button>
+
+                <a
+                  href={`https://wa.me/?text=${encodedShareText}%20${encodedShareUrl}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => recordShare('WhatsApp')}
+                  className="flex items-center justify-center gap-2 rounded-2xl border border-zinc-200 dark:border-white/12 bg-zinc-50 dark:bg-[#0B0C0E] px-4 py-3 text-xs font-medium text-zinc-800 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-white/[0.06]"
+                >
+                  <MessageCircle className="h-4 w-4 text-emerald-500" />
+                  <span>WhatsApp</span>
+                </a>
+
+                <a
+                  href={`https://twitter.com/intent/tweet?text=${encodedShareText}&url=${encodedShareUrl}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => recordShare('X')}
+                  className="flex items-center justify-center gap-2 rounded-2xl border border-zinc-200 dark:border-white/12 bg-zinc-50 dark:bg-[#0B0C0E] px-4 py-3 text-xs font-medium text-zinc-800 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-white/[0.06]"
+                >
+                  <span>Share on X</span>
+                </a>
+
+                <a
+                  href={`https://www.linkedin.com/sharing/share-offsite/?url=${encodedShareUrl}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => recordShare('LinkedIn')}
+                  className="flex items-center justify-center gap-2 rounded-2xl border border-zinc-200 dark:border-white/12 bg-zinc-50 dark:bg-[#0B0C0E] px-4 py-3 text-xs font-medium text-zinc-800 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-white/[0.06]"
+                >
+                  <Linkedin className="h-4 w-4 text-sky-500" />
+                  <span>LinkedIn</span>
+                </a>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Calm Minimal Footer */}
+      <footer className="border-t border-zinc-200/80 dark:border-white/[0.07] py-8 px-6">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 text-xs text-zinc-500 dark:text-zinc-400">
           <div className="flex items-center gap-2.5">
             <PearlflowLogo size="sm" />
-            <span>· Free Offline Desktop Voice Studio</span>
+            <span>· Free Offline Voice Studio · Tamil &amp; Tanglish → English</span>
           </div>
           <div className="flex items-center gap-5">
             <a
               href={studioHref}
               className="hover:text-zinc-900 dark:hover:text-white transition-colors"
             >
-              Open Web Studio
+              Web Studio
             </a>
             <a
               href={GITHUB_REPO_URL}
@@ -1324,7 +1536,7 @@ export const ShowcaseApp: React.FC = () => {
               rel="noreferrer"
               className="hover:text-zinc-900 dark:hover:text-white transition-colors"
             >
-              GitHub Repository
+              GitHub
             </a>
             <a
               href={`${GITHUB_REPO_URL}/releases`}
@@ -1332,8 +1544,12 @@ export const ShowcaseApp: React.FC = () => {
               rel="noreferrer"
               className="hover:text-zinc-900 dark:hover:text-white transition-colors"
             >
-              All Releases
+              Releases
             </a>
+            <span className="inline-flex items-center gap-1 font-mono text-[11px]">
+              <Cpu className="h-3 w-3" />
+              ONNX CPU
+            </span>
           </div>
         </div>
       </footer>

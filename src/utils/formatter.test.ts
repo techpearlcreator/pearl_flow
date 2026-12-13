@@ -9,6 +9,7 @@ import {
   formatCurrencyAndNumbers,
   formatDictationText,
   formatSpokenLists,
+  normalizeTanglishArtifacts,
 } from './formatter';
 import { STARTER_DICTIONARY } from './storage';
 
@@ -146,5 +147,24 @@ test('Spoken domains & regression safety', () => {
   assert.equal(
     formatDictationText('there is a dot I can see', defaultOptions),
     'There is a dot I can see.'
+  );
+});
+
+test('Tamil / Tanglish cleanup converts code-switched Tanglish to clean English', () => {
+  assert.equal(
+    formatDictationText('Machan naan naalaiku assignment submit pannitten comma konjam review pannunga', {
+      ...defaultOptions,
+      language: 'ta-IN',
+    }),
+    'I tomorrow assignment submitted, please review.'
+  );
+  assert.equal(
+    normalizeTanglishArtifacts('Seri deployment check pannalama', true),
+    'deployment can we check'
+  );
+  // Must not alter normal English mode
+  assert.equal(
+    formatDictationText('Check the assignment and submit it tomorrow.', defaultOptions),
+    'Check the assignment and submit it tomorrow.'
   );
 });

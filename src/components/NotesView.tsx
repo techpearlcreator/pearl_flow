@@ -41,6 +41,9 @@ interface NotesViewProps {
   liveInterimText?: string;
   noteTitleDraft: string;
   audioSource: 'mic' | 'system-mic';
+  language?: string;
+  bilingualNotes?: boolean;
+  onToggleBilingualNotes?: (enabled: boolean) => void;
   onChangeTitleDraft: (title: string) => void;
   onChangeAudioSource: (source: 'mic' | 'system-mic') => void;
   onStartNoteCapture: () => void;
@@ -60,6 +63,9 @@ export const NotesView: React.FC<NotesViewProps> = ({
   liveInterimText = '',
   noteTitleDraft,
   audioSource,
+  language = 'en-US',
+  bilingualNotes = false,
+  onToggleBilingualNotes,
   onChangeTitleDraft,
   onChangeAudioSource,
   onStartNoteCapture,
@@ -123,6 +129,22 @@ export const NotesView: React.FC<NotesViewProps> = ({
           />
 
           <div className="flex flex-wrap items-center gap-2">
+            {(language.toLowerCase().startsWith('ta') || bilingualNotes) && onToggleBilingualNotes && (
+              <button
+                type="button"
+                disabled={isNoteRecording}
+                onClick={() => onToggleBilingualNotes(!bilingualNotes)}
+                aria-pressed={bilingualNotes}
+                title="Save both clean English translation and original Tamil/Tanglish in Notes"
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-colors disabled:opacity-50 ${
+                  bilingualNotes
+                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                    : 'border-zinc-200 dark:border-white/10 bg-[#FAFAFA] dark:bg-[#09090B] text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
+                }`}
+              >
+                <span>Bilingual: {bilingualNotes ? 'On' : 'Off'}</span>
+              </button>
+            )}
             {isDesktop && !isNoteRecording && (
               <div className="inline-flex items-center rounded-xl border border-zinc-200 dark:border-white/10 bg-[#FAFAFA] dark:bg-[#09090B] p-1 text-xs">
                 <button
@@ -197,7 +219,14 @@ export const NotesView: React.FC<NotesViewProps> = ({
                   [{seg.timeLabel}]
                 </span>
                 <SpeakerBadge speaker={seg.speaker} />
-                <p className="text-zinc-800 dark:text-zinc-200">{seg.text}</p>
+                <div className="space-y-0.5">
+                  <p className="text-zinc-800 dark:text-zinc-200">{seg.text}</p>
+                  {seg.originalText && seg.originalText !== seg.text && (
+                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                      Original: {seg.originalText}
+                    </p>
+                  )}
+                </div>
               </div>
             ))}
 
@@ -436,7 +465,14 @@ export const NotesView: React.FC<NotesViewProps> = ({
                                 [{seg.timeLabel}]
                               </span>
                               <SpeakerBadge speaker={seg.speaker} />
-                              <p className="text-zinc-800 dark:text-zinc-200">{seg.text}</p>
+                              <div className="space-y-0.5">
+                                <p className="text-zinc-800 dark:text-zinc-200">{seg.text}</p>
+                                {seg.originalText && seg.originalText !== seg.text && (
+                                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                                    Original: {seg.originalText}
+                                  </p>
+                                )}
+                              </div>
                             </div>
                           ))}
                         </div>

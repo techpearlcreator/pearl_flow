@@ -86,11 +86,17 @@ interface UseDictationEngineOptions {
   captureMode: CaptureMode;
   whisperModel: WhisperModelId;
   dualEngineLive?: boolean;
+  bilingualNotes?: boolean;
   warmMicEnabled: boolean;
   soundCuesEnabled: boolean;
   noiseSuppressionMode: boolean;
   initialPrompt?: string;
-  onLiveClause?: (clauseText: string, elapsedMs: number, speaker: NoteSpeaker) => void;
+  onLiveClause?: (
+    clauseText: string,
+    elapsedMs: number,
+    speaker: NoteSpeaker,
+    originalText?: string
+  ) => void;
   onSessionComplete: (
     rawText: string,
     durationMs: number,
@@ -309,6 +315,7 @@ export function useDictationEngine({
   captureMode,
   whisperModel,
   dualEngineLive = false,
+  bilingualNotes = false,
   warmMicEnabled,
   soundCuesEnabled,
   noiseSuppressionMode,
@@ -385,6 +392,9 @@ export function useDictationEngine({
   whisperModelRef.current = whisperModel;
   const dualEngineLiveRef = useRef<boolean>(dualEngineLive);
   dualEngineLiveRef.current = dualEngineLive;
+  const bilingualNotesRef = useRef<boolean>(bilingualNotes);
+  bilingualNotesRef.current = bilingualNotes;
+  const isBilingualNoteSessionRef = useRef<boolean>(false);
   const languageRef = useRef<string>(language);
   languageRef.current = language;
   const warmMicEnabledRef = useRef(warmMicEnabled);
@@ -568,11 +578,20 @@ export function useDictationEngine({
           );
           const cleaned = chunkText.trim();
           if (cleaned) {
+            let originalText: string | undefined;
+            if (isBilingualNoteSessionRef.current && langToUse.toLowerCase().startsWith('ta')) {
+              const rawOriginal = await desktopApi
+                .transcribeAudio(clausePcm, modelToUse, langToUse, 'chunk', undefined, 'transcribe')
+                .catch(() => '');
+              if (activeSessionIdRef.current !== sessionId) return;
+              const trimmedOrig = rawOriginal.trim();
+              if (trimmedOrig) originalText = trimmedOrig;
+            }
             committedDesktopTextRef.current = joinWithSpace(
               committedDesktopTextRef.current,
               cleaned
             );
-            onLiveClauseRef.current?.(cleaned, clauseElapsed, speaker);
+            onLiveClauseRef.current?.(cleaned, clauseElapsed, speaker, originalText);
           }
           syncDesktopLiveDisplay();
         } catch {
@@ -1044,6 +1063,15 @@ export function useDictationEngine({
           if (activeSessionIdRef.current !== sessionId) return;
           const cleaned = tailText.trim();
           if (cleaned) {
+            let originalText: string | undefined;
+            if (isBilingualNoteSessionRef.current && language.toLowerCase().startsWith('ta')) {
+              const rawOriginal = await desktopApi
+                .transcribeAudio(tail.pcm, whisperModel, language, 'final', undefined, 'transcribe')
+                .catch(() => '');
+              if (activeSessionIdRef.current !== sessionId) return;
+              const trimmedOrig = rawOriginal.trim();
+              if (trimmedOrig) originalText = trimmedOrig;
+            }
             committedDesktopTextRef.current = joinWithSpace(
               committedDesktopTextRef.current,
               cleaned
@@ -1051,7 +1079,8 @@ export function useDictationEngine({
             onLiveClauseRef.current?.(
               cleaned,
               Math.max(0, (tail.ts || Date.now()) - startTimeRef.current),
-              tail.speaker
+              tail.speaker,
+              originalText
             );
           }
           if (idx === tails.length - 1) {
@@ -1197,8 +1226,12 @@ export function useDictationEngine({
   }, [pushSystemFrame]);
 
   const startRecording = useCallback(
-    async (locked = false, options?: { captureSystemAudio?: boolean }) => {
+    async (locked = false, options?: { captureSystemAudio?: boolean; isNoteSession?: boolean }) => {
       if (isRecordingRef.current) return;
+
+      isBilingualNoteSessionRef.current = Boolean(
+        options?.isNoteSession && bilingualNotesRef.current
+      );
 
       if (!desktopApi) {
         const SpeechRecognitionCtor = getSpeechRecognitionConstructor();
@@ -1656,7 +1689,7 @@ export function useDictationEngine({
     initWhisperModel,
     startRecording: () => startRecording(true),
     startNoteCapture: (captureSystemAudio = false) =>
-      startRecording(true, { captureSystemAudio }),
+      startRecording(true, { captureSystemAudio, isNoteSession: true }),
     stopRecording,
     cancelRecording,
     toggleRecording,

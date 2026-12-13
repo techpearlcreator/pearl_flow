@@ -71,6 +71,7 @@ export interface StudioPreferences {
   showOverlayAlways: boolean;
   whisperModel: WhisperModelId;
   dualEngineLive: boolean;
+  bilingualNotes: boolean;
   warmMicEnabled: boolean;
   soundCuesEnabled: boolean;
   noiseSuppressionMode: boolean;
@@ -82,6 +83,7 @@ export interface NoteSegment {
   id: string;
   timeLabel: string;
   text: string;
+  originalText?: string;
   speaker?: NoteSpeaker;
 }
 

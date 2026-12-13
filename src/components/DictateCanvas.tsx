@@ -25,6 +25,7 @@ interface DictateCanvasProps {
   onToggleFillers: () => void;
   dictionary: DictionaryEntry[];
   snippets: VoiceSnippet[];
+  language?: string;
   isDesktop: boolean;
   isRecording: boolean;
   isProcessing: boolean;
@@ -85,6 +86,7 @@ export const DictateCanvas: React.FC<DictateCanvasProps> = ({
   onToggleFillers,
   dictionary,
   snippets,
+  language,
   isDesktop,
   isRecording,
   isProcessing,
@@ -112,20 +114,22 @@ export const DictateCanvas: React.FC<DictateCanvasProps> = ({
     return formatLivePreview(sessionRawText, {
       toneMode,
       removeFillers,
+      language,
       dictionary,
       snippets,
     });
-  }, [dictionary, removeFillers, sessionRawText, snippets, toneMode]);
+  }, [dictionary, language, removeFillers, sessionRawText, snippets, toneMode]);
 
   const liveFormattedInterim = useMemo(() => {
     if (!interimText.trim()) return '';
     return formatLivePreview(interimText, {
       toneMode,
       removeFillers,
+      language,
       dictionary,
       snippets,
     });
-  }, [dictionary, interimText, removeFillers, snippets, toneMode]);
+  }, [dictionary, interimText, language, removeFillers, snippets, toneMode]);
 
   return (
     <div className="mx-auto max-w-4xl space-y-5 pb-36">

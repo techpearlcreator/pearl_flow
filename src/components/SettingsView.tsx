@@ -65,6 +65,7 @@ const LANGUAGES = [
   { code: 'de-DE', label: 'German (Germany)' },
   { code: 'pt-BR', label: 'Portuguese (Brazil)' },
   { code: 'ja-JP', label: 'Japanese' },
+  { code: 'ta-IN', label: 'Tamil / Tanglish → English (Offline)' },
 ];
 
 function formatRecordedKey(e: KeyboardEvent): CustomHotkey | null {
@@ -250,7 +251,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <select
               id="lang-select"
               value={preferences.language}
-              onChange={(e) => onUpdatePreferences({ language: e.target.value })}
+              onChange={(e) => {
+                const nextLang = e.target.value;
+                const patch: Partial<StudioPreferences> = { language: nextLang };
+                if (nextLang.toLowerCase().startsWith('ta') && preferences.whisperModel.endsWith('.en')) {
+                  const multilingualModel: WhisperModelId =
+                    preferences.whisperModel === 'onnx-community/whisper-tiny.en'
+                      ? 'onnx-community/whisper-tiny'
+                      : 'onnx-community/whisper-small';
+                  patch.whisperModel = multilingualModel;
+                  onUpdatePreferences(patch);
+                  if (isDesktop) onInitWhisper(multilingualModel);
+                  return;
+                }
+                onUpdatePreferences(patch);
+              }}
               className="w-full rounded-lg border border-zinc-200 dark:border-white/10 bg-[#FAFAFA] dark:bg-[#09090B] px-3 py-2 text-sm text-zinc-900 dark:text-white focus:border-zinc-400 dark:focus:border-white/30 focus:outline-none"
             >
               {LANGUAGES.map((lang) => (
@@ -259,6 +274,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </option>
               ))}
             </select>
+            {preferences.language.toLowerCase().startsWith('ta') && (
+              <p className="mt-1.5 text-[11px] text-emerald-700 dark:text-emerald-400">
+                100% Offline Tamil / Tanglish → English translation active (Whisper Small multilingual recommended).
+              </p>
+            )}
           </div>
         </div>
       </section>
@@ -490,6 +510,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 type="checkbox"
                 checked={preferences.dualEngineLive}
                 onChange={(e) => onUpdatePreferences({ dualEngineLive: e.target.checked })}
+                className="h-4 w-4 accent-zinc-900 dark:accent-zinc-100 rounded shrink-0"
+              />
+            </label>
+
+            <label className="flex items-center justify-between gap-4 pt-2 border-t border-zinc-200/80 dark:border-white/10 cursor-pointer">
+              <div>
+                <p className="text-xs font-medium text-zinc-900 dark:text-white">
+                  Bilingual Notes (English + Original Tamil/Tanglish)
+                </p>
+                <p className="text-[11px] text-zinc-600 dark:text-zinc-400 mt-0.5">
+                  When using Tamil / Tanglish in Note Taker, also saves the original spoken phrase below each translated English line.
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={preferences.bilingualNotes}
+                onChange={(e) => onUpdatePreferences({ bilingualNotes: e.target.checked })}
                 className="h-4 w-4 accent-zinc-900 dark:accent-zinc-100 rounded shrink-0"
               />
             </label>
