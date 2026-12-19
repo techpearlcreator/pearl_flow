@@ -12,6 +12,7 @@ export interface FormatOptions {
 
 const DEFAULT_HOTWORDS = [
   'Pearlflow',
+  'admin',
   'FastAPI',
   'Postman',
   'SQLite',
@@ -22,6 +23,9 @@ const DEFAULT_HOTWORDS = [
   'TypeScript',
   'Next.js',
   'GitHub',
+  'endpoint',
+  'staging',
+  'production',
 ];
 
 const BUILTIN_TECH_RULES: Array<[RegExp, string]> = [
@@ -73,6 +77,16 @@ const MISHEARD_DOT_IN_RE =
 
 const URL_OR_EMAIL_LINE_RE =
   /^(?:https?:\/\/)?(?:[a-z0-9._-]+@)?[a-z0-9-]+(?:\.[a-z]{2,})+(?:\/\S*)?$/i;
+
+const IDENTIFIER_OR_SYMBOL_TOKEN_RE = /^[^\s]*[_/\\~@#$^*|][^\s]*$/;
+
+const COMMON_FILE_EXTENSIONS =
+  'js|jsx|ts|tsx|py|go|rs|java|cpp|c|h|cs|rb|php|html|css|scss|json|yaml|yml|toml|xml|md|txt|csv|sql|sh|bat|ps1|exe|dll|env|log|lock|svg|png|jpg|webp|pdf|zip';
+
+const FILE_EXTENSION_DOT_RE = new RegExp(
+  `\\b([a-z0-9_-]+)\\s+(?:dot|period)\\s+(${COMMON_FILE_EXTENSIONS})\\b`,
+  'gi'
+);
 
 const SPOKEN_LIST_NUMBER_WORDS: Record<number, string[]> = {
   1: ['one', 'first', '1'],
@@ -443,7 +457,7 @@ function capitalizeSentences(text: string): string {
   const formattedLines = lines.map((line) => {
     const trimmed = line.trim();
     if (!trimmed) return '';
-    if (URL_OR_EMAIL_LINE_RE.test(trimmed)) {
+    if (URL_OR_EMAIL_LINE_RE.test(trimmed) || IDENTIFIER_OR_SYMBOL_TOKEN_RE.test(trimmed)) {
       return trimmed;
     }
 
@@ -469,7 +483,11 @@ function capitalizeSentences(text: string): string {
  * Stage 3: Removes vocal fillers, inline discourse "like"/"you know", and leading hedge openers,
  * collapses orphaned/dangling commas, and restores clean sentence capitalization.
  */
-export function cleanFillersAndPunctuation(text: string, removeFillers = true): string {
+export function cleanFillersAndPunctuation(
+  text: string,
+  removeFillers = true,
+  isCodeMode = false
+): string {
   let out = text;
 
   if (removeFillers) {
@@ -513,7 +531,11 @@ export function cleanFillersAndPunctuation(text: string, removeFillers = true): 
     .replace(/[ \t]{2,}/g, ' ')
     .trim();
 
-  return capitalizeSentences(out);
+  if (isCodeMode) {
+    return out;
+  }
+
+  return capitalizeSentences(applySpokenSpecialCharacters(out));
 }
 
 /**
@@ -674,8 +696,47 @@ function normalizeSpokenDomains(text: string): string {
   return out;
 }
 
+export function applySpokenSpecialCharacters(text: string): string {
+  let out = text
+    .replace(/[ \t]*\b(?:under\s*score|underscore)\b[ \t]*/gi, '_')
+    .replace(/[ \t]*\b(?:back[\s-]?slash)\b[ \t]*/gi, '\\')
+    .replace(/[ \t]*\b(?:forward[\s-]?slash|slash)\b[ \t]*/gi, '/')
+    .replace(/[ \t]*\b(?:at\s+sign|at\s+symbol)\b[ \t]*/gi, '@')
+    .replace(/\b(?:hash\s*tag|hash\s+sign|pound\s+sign|number\s+sign)\b[ \t]*/gi, '#')
+    .replace(/\b(?:dollar\s+sign)\b[ \t]*/gi, '$')
+    .replace(/\b(\d+(?:\.\d+)?)\s+percent\b/gi, '$1%')
+    .replace(/[ \t]*\b(?:percent\s+sign|percentage\s+sign)\b[ \t]*/gi, '%')
+    .replace(/\b(?:ampersand|and\s+sign)\b/gi, '&')
+    .replace(/[ \t]*\b(?:asterisk|star\s+sign)\b[ \t]*/gi, '*')
+    .replace(/[ \t]*\b(?:plus\s+sign)\b[ \t]*/gi, '+')
+    .replace(/[ \t]*\b(?:equals\s+sign)\b[ \t]*/gi, '=')
+    .replace(/[ \t]*\btilde\b[ \t]*/gi, '~')
+    .replace(/[ \t]*\bcaret\b[ \t]*/gi, '^')
+    .replace(/[ \t]*\b(?:pipe\s+sign|vertical\s+bar)\b[ \t]*/gi, '|')
+    .replace(/[ \t]*\b(?:open\s+curly\s+brace|open\s+brace)\b[ \t]*/gi, '{')
+    .replace(/[ \t]*\b(?:close\s+curly\s+brace|close\s+brace)\b[ \t]*/gi, '}')
+    .replace(/[ \t]*\b(?:open\s+square\s+bracket|open\s+bracket)\b[ \t]*/gi, '[')
+    .replace(/[ \t]*\b(?:close\s+square\s+bracket|close\s+bracket)\b[ \t]*/gi, ']')
+    .replace(/[ \t]*\b(?:less\s+than\s+sign|open\s+angle\s+bracket)\b[ \t]*/gi, '<')
+    .replace(/[ \t]*\b(?:greater\s+than\s+sign|close\s+angle\s+bracket)\b[ \t]*/gi, '>');
+
+  // Spoken file extensions ("index dot html", "app dot tsx")
+  out = out.replace(
+    FILE_EXTENSION_DOT_RE,
+    (_, base: string, ext: string) => `${base}.${ext.toLowerCase()}`
+  );
+
+  // Spoken "dot"/"period" adjacent to symbol tokens or snake/path identifiers ("style_design/dot" -> "style_design/.")
+  out = out
+    .replace(/([_/\\@#~$%^&*+=|(\[{<])[ \t]*\b(?:dot|period)\b/gi, '$1.')
+    .replace(/([A-Za-z0-9_-]*[_/\\][A-Za-z0-9_-]+)[ \t]+\b(?:dot|period)\b/gi, '$1.')
+    .replace(/\b(?:dot|period)\b[ \t]*([_/\\@#~$%^&*+=|)\]}>])/gi, '.$1');
+
+  return out;
+}
+
 function applySpokenPunctuationAndCommands(text: string): string {
-  return normalizeSpokenDomains(text)
+  return applySpokenSpecialCharacters(normalizeSpokenDomains(text))
     .replace(/[ \t]*\b(move to next paragraph|next paragraph|new paragraph)\b[ \t]*/gi, '\n\n')
     .replace(/[ \t]*\b(move to next line|next line|new line)\b[ \t]*/gi, '\n')
     .replace(/[ \t]*\b(bullet point|new bullet)\b[ \t]*/gi, '\n• ')
@@ -702,10 +763,10 @@ function applySpokenPunctuationAndCommands(text: string): string {
 function ensureTerminalPunctuation(text: string): string {
   const trimmed = text.trim();
   if (!trimmed) return '';
-  if (URL_OR_EMAIL_LINE_RE.test(trimmed)) {
+  if (URL_OR_EMAIL_LINE_RE.test(trimmed) || IDENTIFIER_OR_SYMBOL_TOKEN_RE.test(trimmed)) {
     return trimmed;
   }
-  if (/[.!?…,:;"]$/.test(trimmed)) return trimmed;
+  if (/[.!?…,:;"/_\\~@#$%^*)\]}>]$/.test(trimmed)) return trimmed;
   return `${trimmed}.`;
 }
 
@@ -826,7 +887,7 @@ function formatAsCode(text: string): string {
     [/[ \t]*\btriple equals\b[ \t]*/gi, ' === '],
     [/[ \t]*\bdouble equals\b[ \t]*/gi, ' == '],
     [/[ \t]*\bnot equals\b[ \t]*/gi, ' !== '],
-    [/[ \t]*\bequals\b[ \t]*/gi, ' = '],
+    [/[ \t]*\bequals(?:\s+sign)?\b[ \t]*/gi, ' = '],
     [/[ \t]*\bsemicolon\b[ \t]*/gi, ';'],
     [/[ \t]*\bcolon\b[ \t]*/gi, ': '],
     [/[ \t]*\bdot\b[ \t]*/gi, '.'],
@@ -838,6 +899,8 @@ function formatAsCode(text: string): string {
   for (const [pattern, replacement] of codeTokens) {
     out = out.replace(pattern, replacement);
   }
+
+  out = applySpokenSpecialCharacters(out);
 
   return out.replace(/[ \t]{2,}/g, ' ').trim();
 }
@@ -937,7 +1000,11 @@ function runPostProcessingPipeline(rawText: string, options: FormatOptions): str
   }
 
   // 3. Filler removal & punctuation hygiene
-  working = cleanFillersAndPunctuation(working, options.removeFillers);
+  working = cleanFillersAndPunctuation(
+    working,
+    options.removeFillers,
+    options.toneMode === 'code'
+  );
 
   // 4. Currency & number formatting
   working = formatCurrencyAndNumbers(working);

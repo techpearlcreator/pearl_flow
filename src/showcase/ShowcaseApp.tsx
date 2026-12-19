@@ -170,7 +170,7 @@ const IDLE_BARS = Array.from({ length: 24 }, () => 0.14);
 const SITE_URL = 'https://techpearlcreator.github.io/pearl_flow/';
 const GITHUB_REPO = 'techpearlcreator/pearl_flow';
 const GITHUB_REPO_URL = `https://github.com/${GITHUB_REPO}`;
-const RELEASE_BASE_URL = `${GITHUB_REPO_URL}/releases/download/v1.1.0`;
+const RELEASE_BASE_URL = `${GITHUB_REPO_URL}/releases/download/v1.2.0`;
 const ABACUS_BASE = 'https://abacus.jasoncameron.dev';
 const ABACUS_NS = 'techpearlcreator-pearlflow';
 const TRACTION_STORAGE_KEY = 'pearlflow_web_traction_v1';
@@ -185,15 +185,15 @@ const DOWNLOAD_FILES: Record<
 > = {
   installer: {
     label: 'Windows Installer',
-    fileName: 'Pearlflow Setup 1.1.0.exe',
-    releaseAsset: 'Pearlflow-Setup-1.1.0.exe',
+    fileName: 'Pearlflow Setup 1.2.0.exe',
+    releaseAsset: 'Pearlflow-Setup-1.2.0.exe',
     size: '~241 MB',
     note: 'Standard NSIS installer with Start Menu & Desktop shortcuts (Windows 10/11 x64).',
   },
   portable: {
     label: 'Windows Portable',
-    fileName: 'Pearlflow 1.1.0.exe',
-    releaseAsset: 'Pearlflow-1.1.0.exe',
+    fileName: 'Pearlflow 1.2.0.exe',
+    releaseAsset: 'Pearlflow-1.2.0.exe',
     size: '~933 MB',
     note: 'Single standalone executable — launch directly from any folder or USB drive.',
   },
@@ -838,7 +838,7 @@ export const ShowcaseApp: React.FC = () => {
             >
               <div className="inline-flex items-center gap-2 rounded-full border border-zinc-200 dark:border-white/12 bg-white/80 dark:bg-white/[0.04] px-4 py-1.5 text-xs text-zinc-600 dark:text-zinc-300 backdrop-blur-md">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                <span>v1.1.0 · Free Offline Desktop Voice &amp; Tamil / Tanglish → English</span>
+                <span>v1.2.0 · Top-Center 3-Icon Capsule · Bot-Free Note Taker &amp; Tamil / Tanglish → English</span>
               </div>
 
               <h1 className="font-display text-4xl sm:text-6xl lg:text-[4.5rem] font-semibold tracking-[-0.03em] leading-[1.06] text-zinc-950 dark:text-white">

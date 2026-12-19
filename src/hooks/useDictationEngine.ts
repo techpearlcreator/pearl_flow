@@ -66,15 +66,16 @@ const IDLE_BARS = Array.from({ length: BAR_COUNT }, () => 0.08);
 const HOLD_THRESHOLD_MS = 260;
 const DOUBLE_TAP_WINDOW_MS = 340;
 const WHISPER_SAMPLE_RATE = 16000;
-const PRE_ROLL_SAMPLES = Math.round(WHISPER_SAMPLE_RATE * 0.45);
+const PRE_ROLL_SAMPLES = Math.round(WHISPER_SAMPLE_RATE * 0.5);
 const EXACT_INTERIM_POLL_MS = 650;
 const TINY_INTERIM_POLL_MS = 450;
 const MAX_INTERIM_SAMPLES = WHISPER_SAMPLE_RATE * 6;
-const MIN_CLAUSE_SAMPLES = Math.round(WHISPER_SAMPLE_RATE * 1.8);
-const MAX_CLAUSE_SAMPLES = Math.round(WHISPER_SAMPLE_RATE * 7.5);
-const DIP_SEARCH_SAMPLES = Math.round(WHISPER_SAMPLE_RATE * 1.2);
-const CLAUSE_PAUSE_MS = 480;
-const CLAUSE_VAD_RMS = 0.0075;
+const MIN_CLAUSE_SAMPLES = Math.round(WHISPER_SAMPLE_RATE * 2.4);
+const MAX_CLAUSE_SAMPLES = Math.round(WHISPER_SAMPLE_RATE * 10);
+const DIP_SEARCH_SAMPLES = Math.round(WHISPER_SAMPLE_RATE * 1.4);
+// Allow brief ~600ms thinking breaths without splitting fast phrases out of context
+const CLAUSE_PAUSE_MS = 820;
+const CLAUSE_VAD_RMS = 0.0072;
 
 export type DictationTriggerSource = 'hold' | 'double-tap' | 'toggle-key' | 'button';
 
@@ -168,6 +169,20 @@ function joinWithSpace(existing: string, segment: string): string {
   if (!cleanSeg) return existing;
   if (!existing.trim()) return cleanSeg;
   return `${existing.trimEnd()} ${cleanSeg}`;
+}
+
+function buildContextualPrompt(basePrompt?: string, committedText = ''): string | undefined {
+  const base = basePrompt?.trim() ?? '';
+  const recentWords = committedText
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(-10)
+    .join(' ');
+  if (recentWords) {
+    return [base, `Context: ${recentWords}`].filter(Boolean).join(' ');
+  }
+  return base || undefined;
 }
 
 /**
@@ -565,12 +580,17 @@ export function useDictationEngine({
       const nextInChain = chunkChainRef.current.then(async () => {
         if (activeSessionIdRef.current !== sessionId) return;
         try {
+          const contextualPrompt = buildContextualPrompt(
+            initialPromptRef.current,
+            committedDesktopTextRef.current
+          );
+
           const chunkText = await desktopApi.transcribeAudio(
             clausePcm,
             modelToUse,
             langToUse,
             'chunk',
-            initialPromptRef.current
+            contextualPrompt
           );
           if (activeSessionIdRef.current !== sessionId) return;
           pendingClausePreviewsRef.current = pendingClausePreviewsRef.current.filter(
@@ -1053,12 +1073,16 @@ export function useDictationEngine({
 
         for (let idx = 0; idx < tails.length; idx += 1) {
           const tail = tails[idx];
+          const contextualPrompt = buildContextualPrompt(
+            initialPromptRef.current,
+            committedDesktopTextRef.current
+          );
           const tailText = await desktopApi.transcribeAudio(
             tail.pcm,
             whisperModel,
             language,
             'final',
-            initialPromptRef.current
+            contextualPrompt
           );
           if (activeSessionIdRef.current !== sessionId) return;
           const cleaned = tailText.trim();

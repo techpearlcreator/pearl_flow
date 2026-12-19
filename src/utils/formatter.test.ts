@@ -141,6 +141,65 @@ test('Test 5: Currency, decimal dollars, rupees, and multi-sentence syntax', () 
   assert.equal(formatCurrencyAndNumbers('Only 1 dollar left.'), 'Only $1 left.');
 });
 
+test('Extra false-positive guards, multi-sentence self-correction, and mixed currency', () => {
+  assert.equal(
+    formatDictationText(
+      'I actually think the Docker container is healthy, so no need to restart it.',
+      defaultOptions
+    ),
+    'I actually think the Docker container is healthy, so no need to restart it.'
+  );
+  assert.equal(
+    formatDictationText(
+      'Update the staging server. Actually no, update the production server and check the logs.',
+      defaultOptions
+    ),
+    'Update the production server and check the logs.'
+  );
+  assert.equal(
+    formatDictationText(
+      'I have one question about the Nginx config and two minutes before the call.',
+      defaultOptions
+    ),
+    'I have one question about the Nginx config and two minutes before the call.'
+  );
+  assert.equal(
+    formatDictationText(
+      "Quote is 2500.50 dollars or around 12000 rupees, let's confirm tomorrow.",
+      defaultOptions
+    ),
+    "Quote is $2,500.50 or around ₹12,000, let's confirm tomorrow."
+  );
+});
+
+test('Spoken special characters: underscore, slash, backslash, extensions, and symbol combinations', () => {
+  assert.equal(formatDictationText('style underscore design slash dot', defaultOptions), 'style_design/.');
+  assert.equal(
+    formatDictationText('style underscore design forward slash dot', defaultOptions),
+    'style_design/.'
+  );
+  assert.equal(
+    formatDictationText('style underscore design backslash dot', defaultOptions),
+    'style_design\\.'
+  );
+  assert.equal(
+    formatDictationText('check src slash utils slash formatter dot ts', defaultOptions),
+    'Check src/utils/formatter.ts.'
+  );
+  assert.equal(
+    formatDictationText('add hashtag pearlflow and 50 percent discount', defaultOptions),
+    'Add #Pearlflow and 50% discount.'
+  );
+  assert.equal(
+    formatDictationText('my underscore var equals sign 42', { ...defaultOptions, toneMode: 'code' }),
+    'my_var = 42'
+  );
+  assert.equal(
+    formatDictationText('my underscore var equals sign 42', defaultOptions),
+    'my_var=42'
+  );
+});
+
 test('Spoken domains & regression safety', () => {
   assert.equal(formatDictationText('now dot in', defaultOptions), 'now.in');
   assert.equal(formatDictationText('now dot i can', defaultOptions), 'now.in');

@@ -109,28 +109,69 @@ export function preprocessAudioForSpeech(
     }
   }
 
-  // 4. Auto-gain normalize quiet speech cleanly up to ~0.72 peak (18x max boost)
+  // 4. Local speech-aware RMS compressor + peak guard so loud transients/syllables
+  // never suppress quiet, fast syllables (e.g. "ad-" in "admin") while silence floor stays calm.
   let trimmedPeak = 0;
+  let trimmedSumSq = 0;
   for (let i = 0; i < trimmed.length; i += 1) {
-    const abs = trimmed[i] < 0 ? -trimmed[i] : trimmed[i];
+    const val = trimmed[i];
+    const abs = val < 0 ? -val : val;
     if (abs > trimmedPeak) trimmedPeak = abs;
+    trimmedSumSq += val * val;
   }
 
+  const trimmedRms = Math.sqrt(trimmedSumSq / Math.max(1, trimmed.length));
   let normalized: Float32Array;
-  if (trimmedPeak > 0 && trimmedPeak < 0.6) {
-    const gain = Math.min(18, 0.72 / trimmedPeak);
+  if (trimmedRms > 0.0004 || (trimmedPeak > 0 && trimmedPeak < 0.65)) {
+    const rmsGain = trimmedRms > 0.0004 ? 0.1 / trimmedRms : 1;
+    const peakFloorGain = trimmedPeak > 0 ? 0.72 / trimmedPeak : 1;
+    const baseGain = Math.min(14, Math.max(rmsGain, Math.min(4, peakFloorGain)));
+
+    // Per-20ms frame speech-gated local leveling (only lifts active speech frames, never background noise)
+    const hop = 320;
+    const frameCount = Math.ceil(trimmed.length / hop);
+    const localFloor = Math.max(0.002, globalRms * 0.06);
+    const smoothedGains = new Float32Array(frameCount);
+    let currentFrameGain = baseGain;
+
+    for (let f = 0; f < frameCount; f += 1) {
+      const start = f * hop;
+      const end = Math.min(trimmed.length, start + hop);
+      let sq = 0;
+      for (let j = start; j < end; j += 1) {
+        const s = trimmed[j];
+        sq += s * s;
+      }
+      const fRms = Math.sqrt(sq / Math.max(1, end - start));
+      const targetGain =
+        fRms >= localFloor
+          ? Math.min(baseGain * 4.5, Math.max(baseGain, 0.085 / Math.max(fRms, 0.004)))
+          : baseGain;
+      currentFrameGain = currentFrameGain * 0.45 + targetGain * 0.55;
+      smoothedGains[f] = Math.min(18, currentFrameGain);
+    }
+
     normalized = new Float32Array(trimmed.length);
+    const knee = 0.52;
     for (let i = 0; i < trimmed.length; i += 1) {
-      const amplified = trimmed[i] * gain;
-      normalized[i] = amplified > 0.98 ? 0.98 : amplified < -0.98 ? -0.98 : amplified;
+      const gain = smoothedGains[Math.min(frameCount - 1, Math.floor(i / hop))];
+      const scaled = trimmed[i] * gain;
+      const abs = scaled < 0 ? -scaled : scaled;
+      let outSample = scaled;
+      if (abs > knee) {
+        const excess = abs - knee;
+        const compressed = knee + excess / (1 + 2.4 * excess);
+        outSample = scaled < 0 ? -compressed : compressed;
+      }
+      normalized[i] = outSample > 0.96 ? 0.96 : outSample < -0.96 ? -0.96 : outSample;
     }
   } else {
     normalized = trimmed === filtered ? filtered : new Float32Array(trimmed);
   }
 
-  // 5. Pad short utterance boundaries so abrupt mic stops do not cause hallucinations
-  const leadPad = Math.round(WHISPER_SAMPLE_RATE * (fastPadding ? 0.06 : 0.12));
-  const tailPad = Math.round(WHISPER_SAMPLE_RATE * (fastPadding ? 0.1 : 0.22));
+  // 5. Pad short utterance boundaries so abrupt mic stops do not clip fast edges or hallucinate
+  const leadPad = Math.round(WHISPER_SAMPLE_RATE * (fastPadding ? 0.1 : 0.16));
+  const tailPad = Math.round(WHISPER_SAMPLE_RATE * (fastPadding ? 0.14 : 0.24));
   const padded = new Float32Array(leadPad + normalized.length + tailPad);
   padded.set(normalized, leadPad);
   return padded;
